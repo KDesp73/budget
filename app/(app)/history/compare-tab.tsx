@@ -15,6 +15,8 @@ import {
   CartesianGrid,
 } from "recharts";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { ArrowLeftRight } from "lucide-react";
 import type { DailyTotal, MonthSummary } from "@/app/actions/expenses";
 
 const COLOR_A = "hsl(239, 84%, 67%)";
@@ -43,14 +45,22 @@ function summarize(d: DailyTotal[] | null) {
 
 function Delta({ a, b }: { a: number; b: number }) {
   if (a === 0) {
-    return <span className="text-xs text-muted-foreground">—</span>;
+    if (b === 0) {
+      return <span className="text-xs text-muted-foreground">—</span>;
+    }
+    return <span className="text-xs font-semibold text-destructive">New</span>;
   }
   const pct = ((b - a) / a) * 100;
   const up = b > a;
+  const unchanged = b === a;
   return (
     <span
       className={`text-xs font-semibold tabular-nums ${
-        up ? "text-destructive" : "text-emerald-500"
+        unchanged
+          ? "text-muted-foreground"
+          : up
+            ? "text-destructive"
+            : "text-emerald-500"
       }`}
     >
       {up ? "+" : ""}
@@ -149,38 +159,59 @@ export default function CompareTab() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label className="mb-1 block text-xs text-muted-foreground">
-            Month A (baseline)
-          </label>
-          <select
-            value={keyA}
-            onChange={(e) => setKeyA(e.target.value)}
-            className={selectClass}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">
+            {monthB?.label ?? "B"} vs {monthA?.label ?? "A"}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => {
+              setKeyA(keyB);
+              setKeyB(keyA);
+            }}
+            disabled={!keyA || !keyB}
+            aria-label="Swap months A and B"
           >
-            {months.map((m) => (
-              <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+            <ArrowLeftRight />
+            Swap
+          </Button>
         </div>
-        <div>
-          <label className="mb-1 block text-xs text-muted-foreground">
-            Month B (to compare)
-          </label>
-          <select
-            value={keyB}
-            onChange={(e) => setKeyB(e.target.value)}
-            className={selectClass}
-          >
-            {months.map((m) => (
-              <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Month A (baseline)
+            </label>
+            <select
+              value={keyA}
+              onChange={(e) => setKeyA(e.target.value)}
+              className={selectClass}
+            >
+              {months.map((m) => (
+                <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Month B (to compare)
+            </label>
+            <select
+              value={keyB}
+              onChange={(e) => setKeyB(e.target.value)}
+              className={selectClass}
+            >
+              {months.map((m) => (
+                <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -291,6 +322,9 @@ export default function CompareTab() {
             <Card>
               <CardHeader>
                 <CardTitle>Category changes</CardTitle>
+                <CardDescription>
+                  {monthB?.label} vs {monthA?.label}
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 {categoryData.map((c) => (
@@ -299,9 +333,9 @@ export default function CompareTab() {
                       <span className="truncate text-muted-foreground">{c.name}</span>
                       <div className="flex shrink-0 items-center gap-2.5">
                         <span className="text-xs tabular-nums text-muted-foreground">
-                          €{c.a.toFixed(0)}
+                          A €{c.a.toFixed(0)}
                         </span>
-                        <span className="font-medium tabular-nums">€{c.b.toFixed(0)}</span>
+                        <span className="text-sm font-semibold tabular-nums">B €{c.b.toFixed(0)}</span>
                         <Delta a={c.a} b={c.b} />
                       </div>
                     </div>

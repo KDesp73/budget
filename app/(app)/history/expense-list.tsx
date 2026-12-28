@@ -19,18 +19,22 @@ export default function ExpenseList({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editAmount, setEditAmount] = useState("");
+  const [editDate, setEditDate] = useState("");
 
   const startEdit = (e: Expense) => {
     setEditingId(e.id);
     setEditName(e.name);
     setEditAmount(String(e.amount));
+    setEditDate(e.date ?? new Date().toISOString().slice(0, 10));
   };
 
-  const saveEdit = async () => {
+  const saveEdit = async (expense: Expense) => {
     if (!editingId) return;
+    if (expense.type === "daily" && !editDate) return;
     await updateExpense(editingId, {
       name: editName,
       amount: Number(editAmount),
+      ...(expense.type === "daily" ? { date: editDate } : {}),
     });
     setEditingId(null);
     toast.success("Expense updated");
@@ -64,33 +68,51 @@ export default function ExpenseList({
           className="flex items-center justify-between rounded-lg border px-3 py-2.5"
         >
           {editingId === expense.id ? (
-            <div className="flex flex-1 items-center gap-2">
-              <Input
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                className="h-8 flex-1"
-              />
-              <Input
-                type="number"
-                step="0.01"
-                value={editAmount}
-                onChange={(e) => setEditAmount(e.target.value)}
-                className="h-8 w-24"
-              />
-              <button
-                type="button"
-                onClick={saveEdit}
-                className="text-green-600 hover:text-green-500"
-              >
-                <Check className="size-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditingId(null)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
+            <div className="flex flex-1 flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="h-8 min-w-0 flex-1"
+                />
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={editAmount}
+                  onChange={(e) => setEditAmount(e.target.value)}
+                  className="h-8 w-24"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                {expense.type === "daily" ? (
+                  <Input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    required
+                    aria-label="Expense date"
+                    className="h-8 min-w-0 flex-1"
+                  />
+                ) : (
+                  <div className="flex-1" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => saveEdit(expense)}
+                  aria-label="Save expense"
+                  className="p-1 text-green-600 hover:text-green-500"
+                >
+                  <Check className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingId(null)}
+                  aria-label="Cancel editing"
+                  className="p-1 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
             </div>
           ) : (
             <>

@@ -367,7 +367,7 @@ export async function getRecentExpenses(limit: number = 10): Promise<Expense[]> 
   return result.rows.map(r => toPlain(r as Record<string, unknown>));
 }
 
-export async function updateExpense(id: number, data: { name?: string; amount?: number }) {
+export async function updateExpense(id: number, data: { name?: string; amount?: number; date?: string }) {
   await verifySession();
 
   const sets: string[] = [];
@@ -380,6 +380,10 @@ export async function updateExpense(id: number, data: { name?: string; amount?: 
   if (data.amount !== undefined) {
     sets.push("amount = ?");
     params.push(data.amount);
+  }
+  if (data.date) {
+    sets.push("date = ?");
+    params.push(data.date);
   }
 
   if (sets.length === 0) return;
