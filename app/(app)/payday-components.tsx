@@ -57,7 +57,7 @@ function fmtLong(iso: string): string {
 }
 
 function nextOpenEndLabel(p: BudgetPeriod): string {
-  return p.nextPayday ? fmtShort(p.endDate) : "your next payday (open-ended)";
+  return p.nextPayday ? fmtShort(addDaysISO(p.nextPayday, -1)) : "your next payday (open-ended)";
 }
 
 export function LogPaydayForm({
@@ -616,7 +616,7 @@ export function PaydayList({ onChanged }: { onChanged?: () => void }) {
                         {p.isCurrent && <Badge variant="secondary" className="text-[10px]">Current</Badge>}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Period: {fmtShort(p.startDate)} → {p.nextPayday ? fmtShort(p.endDate) : "next payday (open)"}
+                        Period: {fmtShort(p.startDate)} → {p.nextPayday ? fmtShort(addDaysISO(p.nextPayday, -1)) : "next payday (open)"}
                         {p.days !== null ? ` · ${p.days}d` : ""}
                       </p>
                       <p className="text-xs font-medium tnum">

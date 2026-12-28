@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS paydays (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   date TEXT NOT NULL UNIQUE,
   salary REAL,
+  savings_put_aside REAL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 `;

@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { Toaster } from "sonner";
+import { AppToaster } from "@/components/app-toaster";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import "./globals.css";
 
@@ -69,19 +69,7 @@ export default function RootLayout({
       </head>
       <body className="flex min-h-full flex-col bg-background text-foreground">
         {children}
-        <Toaster
-          position="top-center"
-          richColors
-          closeButton
-          offset={{ top: "20px" }}
-          mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }}
-          toastOptions={{
-            style: {
-              borderRadius: "0.875rem",
-              fontFamily: "var(--font-sans)",
-            },
-          }}
-        />
+        <AppToaster />
         <ServiceWorkerRegister />
       </body>
     </html>

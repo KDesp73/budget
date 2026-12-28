@@ -3,18 +3,22 @@
 import { useState, useCallback, useRef, useTransition } from "react";
 import { exportDateRangeCSV, getRecentExpenses, type Expense } from "@/app/actions/expenses";
 import { getSettings, type Settings } from "@/app/actions/settings";
-import { getPeriodDashboardData } from "@/app/actions/paydays";
+import { getPeriodDashboardData, setPeriodSavingsPutAside } from "@/app/actions/paydays";
 import {
   Card,
   CardHeader,
   CardTitle,
   CardDescription,
   CardContent,
+  CardAction,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import Modal from "@/components/modal";
 import {
   Download,
   Settings as SettingsIcon,
@@ -70,6 +74,10 @@ export default function DashboardClient({
   const [isPending, startTransition] = useTransition();
   const [exporting, setExporting] = useState(false);
   const [modal, setModal] = useState<PaydayModalState>(null);
+  const [savingsModalOpen, setSavingsModalOpen] = useState(false);
+  const [savingsInput, setSavingsInput] = useState("");
+  const [savingsError, setSavingsError] = useState<string | null>(null);
+  const [savingsBusy, setSavingsBusy] = useState(false);
   const requestIdRef = useRef(0);
 
   const { periods, selectedKey, data, previousData, trendData } = bundle;
@@ -123,7 +131,7 @@ export default function DashboardClient({
 
   const daysElapsed = period ? Math.max(diffDaysISO(startDate, endDate) + 1, 1) : 1;
   const closedPeriodLengths = periods
-    .filter((p) => p.days !== null && p.days > 0)
+    .filter((p) => !p.isOpen && p.days !== null && p.days > 0)
     .slice(-3)
     .map((p) => p.days as number);
   const estimatedOpenDays =
@@ -137,7 +145,10 @@ export default function DashboardClient({
   const periodSalary = period?.salary ?? settings.monthlySalary;
   const totalThisPeriod = data.reduce((sum, d) => sum + d.total, 0);
   const savingsTarget = (periodSalary * settings.savingsPercentage) / 100;
-  const remaining = periodSalary - totalThisPeriod;
+  const savingsPutAside = period?.savingsPutAside ?? null;
+  const isSavingsPutAside = savingsPutAside !== null;
+  const spendableBudget = periodSalary - (savingsPutAside ?? 0);
+  const remaining = spendableBudget - totalThisPeriod;
 
   const dailyAvg = totalThisPeriod / currentDayOffset;
   const projectedTotal = period && !period.isOpen ? totalThisPeriod : dailyAvg * daysInPeriod;
@@ -181,6 +192,154 @@ export default function DashboardClient({
       onClose={() => setModal(null)}
       onChanged={handlePaydayChanged}
     />
+  );
+
+  const openSavingsModal = () => {
+    if (!period) return;
+    setSavingsInput(
+      savingsPutAside !== null
+        ? String(savingsPutAside)
+        : savingsTarget > 0
+          ? savingsTarget.toFixed(2)
+          : ""
+    );
+    setSavingsError(null);
+    setSavingsModalOpen(true);
+  };
+
+  const saveSavingsPutAside = async (amount: number | null) => {
+    if (!period || savingsBusy) return;
+    setSavingsBusy(true);
+    setSavingsError(null);
+    try {
+      const res = await setPeriodSavingsPutAside(period.paydayId, amount);
+      if (!res.ok) {
+        setSavingsError(res.error ?? "Could not save the savings amount.");
+        return;
+      }
+      toast.success(
+        amount === null
+          ? "Savings marked as not put aside"
+          : `€${amount.toFixed(2)} put aside and removed from budget`
+      );
+      setSavingsModalOpen(false);
+      loadPeriod(period.key);
+      router.refresh();
+    } catch {
+      setSavingsError("Could not save. Please try again.");
+    } finally {
+      setSavingsBusy(false);
+    }
+  };
+
+  const handleSavingsSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = Number(savingsInput);
+    if (!savingsInput.trim() || !Number.isFinite(val) || val <= 0) {
+      setSavingsError("Enter an amount greater than 0.");
+      return;
+    }
+    saveSavingsPutAside(val);
+  };
+
+  const savingsModal = (
+    <Modal
+      open={savingsModalOpen}
+      onClose={() => {
+        if (!savingsBusy) setSavingsModalOpen(false);
+      }}
+      title={isSavingsPutAside ? "Savings put aside" : "Put aside savings"}
+      description={period ? `${period.label} · target ${settings.savingsPercentage}% = €${savingsTarget.toFixed(2)}` : undefined}
+    >
+      <div className="space-y-4">
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          When savings are put aside, that amount is removed from this period&apos;s available budget (Remaining, per-day allowance, and Budget Status). Only this period is affected.
+        </p>
+
+        {isSavingsPutAside && (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+            <CircleCheck className="size-4 shrink-0" />
+            <span>Currently put aside: €{putAsideAmountLabel(savingsPutAside)} (deducted from budget)</span>
+          </div>
+        )}
+
+        {savingsTarget > 0 && (
+          <Button
+            type="button"
+            onClick={() => saveSavingsPutAside(savingsTarget)}
+            disabled={savingsBusy}
+            variant={isSavingsPutAside && Math.abs((savingsPutAside ?? 0) - savingsTarget) < 0.005 ? "outline" : "default"}
+            className="h-11 w-full"
+          >
+            {savingsBusy ? <Loader2 className="size-4 animate-spin" /> : <PiggyBank className="size-4" />}
+            Put aside planned €{savingsTarget.toFixed(2)}
+          </Button>
+        )}
+
+        <form onSubmit={handleSavingsSubmit} className="space-y-3">
+          <div className="space-y-1.5">
+            <label htmlFor="savings-put-aside-input" className="text-xs font-medium text-muted-foreground">
+              Or specify the amount you put aside (€)
+            </label>
+            <Input
+              id="savings-put-aside-input"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              value={savingsInput}
+              onChange={(e) => {
+                setSavingsInput(e.target.value);
+                if (savingsError) setSavingsError(null);
+              }}
+              placeholder="0.00"
+              aria-invalid={savingsError ? true : undefined}
+              aria-describedby={savingsError ? "savings-put-aside-error" : undefined}
+              className="h-11 text-base font-semibold tnum"
+            />
+          </div>
+
+          {savingsError && (
+            <p id="savings-put-aside-error" role="alert" className="text-xs font-medium text-destructive">
+              {savingsError}
+            </p>
+          )}
+
+          <div className="flex flex-col gap-2 pt-1">
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSavingsModalOpen(false)}
+                disabled={savingsBusy}
+                className="h-10 flex-1"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingsBusy || !savingsInput.trim() || !(Number(savingsInput) > 0)}
+                className="h-10 flex-1"
+              >
+                {savingsBusy && <Loader2 className="size-4 animate-spin" />}
+                {isSavingsPutAside ? "Save amount" : "Put aside amount"}
+              </Button>
+            </div>
+            {isSavingsPutAside && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => saveSavingsPutAside(null)}
+                disabled={savingsBusy}
+                className="h-10 w-full text-muted-foreground hover:text-destructive"
+              >
+                Not put aside — return to budget
+              </Button>
+            )}
+          </div>
+        </form>
+      </div>
+    </Modal>
   );
 
   if (!period) {
@@ -325,11 +484,26 @@ export default function DashboardClient({
             tint="primary"
           />
           <StatCard
-            label={`Savings (${settings.savingsPercentage}%)`}
-            value={`€${savingsTarget.toFixed(2)}`}
+            label={isSavingsPutAside ? "Savings put aside" : `Savings (${settings.savingsPercentage}%)`}
+            value={`€${(isSavingsPutAside ? (savingsPutAside as number) : savingsTarget).toFixed(2)}`}
             icon={PiggyBank}
-            tint="sky"
-          />
+            tint={isSavingsPutAside ? "emerald" : "sky"}
+            onClick={openSavingsModal}
+            ariaLabel={
+              isSavingsPutAside
+                ? `Savings put aside: €${(savingsPutAside as number).toFixed(2)}. Edit or undo.`
+                : `Put aside savings (planned €${savingsTarget.toFixed(2)})`
+            }
+          >
+            {isSavingsPutAside ? (
+              <p className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <CircleCheck className="size-3 shrink-0" />
+                Deducted from budget
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">Tap to put aside</p>
+            )}
+          </StatCard>
           <StatCard
             label="Spent"
             value={`€${totalThisPeriod.toFixed(2)}`}
@@ -354,7 +528,13 @@ export default function DashboardClient({
             icon={Euro}
             tint={remaining < 0 ? "rose" : "emerald"}
             valueClassName={remaining < 0 ? "text-destructive" : undefined}
-          />
+          >
+            {isSavingsPutAside && (
+              <p className="text-[11px] text-muted-foreground tnum">
+                After €{(savingsPutAside as number).toFixed(2)} savings
+              </p>
+            )}
+          </StatCard>
         </div>
 
         <Card>
@@ -370,17 +550,34 @@ export default function DashboardClient({
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
               <BudgetStatusHealth
                 projectedTotal={projectedTotal}
-                budget={periodSalary}
+                budget={spendableBudget}
                 isOverCategoryBudget={isOverCategoryBudget}
+                savingsDeducted={isSavingsPutAside}
               />
               <div className="space-y-2.5 rounded-2xl border border-border/60 bg-muted/20 p-4">
+                {isSavingsPutAside && (
+                  <>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Salary</span>
+                      <span className="font-medium tnum">€{periodSalary.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Savings put aside</span>
+                      <span className="font-medium tnum">−€{(savingsPutAside as number).toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between border-t border-border/60 pt-2 text-sm">
+                      <span className="font-medium">Available budget</span>
+                      <span className="font-semibold tnum">€{spendableBudget.toFixed(2)}</span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Daily average</span>
                   <span className="font-semibold tnum">€{dailyAvg.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Projected total</span>
-                  <span className={`font-semibold tnum ${projectedTotal > periodSalary ? "text-destructive" : ""}`}>
+                  <span className={`font-semibold tnum ${projectedTotal > spendableBudget ? "text-destructive" : ""}`}>
                     €{projectedTotal.toFixed(2)}
                   </span>
                 </div>
@@ -444,7 +641,17 @@ export default function DashboardClient({
           <Card>
             <CardHeader>
               <CardTitle>Category Budgets</CardTitle>
-              <CardDescription>Progress toward monthly category limits</CardDescription>
+              <CardDescription>Progress toward category limits this period</CardDescription>
+              <CardAction>
+                <Link
+                  href="/settings#category-budgets"
+                  aria-label="Edit category budgets"
+                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-8 text-xs text-muted-foreground hover:text-foreground")}
+                >
+                  <Pencil className="size-3.5" />
+                  Edit
+                </Link>
+              </CardAction>
             </CardHeader>
             <CardContent className="space-y-4">
               {Object.entries(settings.categoryBudgets).map(([cat, budget]) => {
@@ -475,24 +682,33 @@ export default function DashboardClient({
       </div>
 
       {paydayModal}
+      {savingsModal}
     </div>
   );
+}
+
+function putAsideAmountLabel(amount: number | null): string {
+  return (amount ?? 0).toFixed(2);
 }
 
 function BudgetStatusHealth({
   projectedTotal,
   budget,
   isOverCategoryBudget,
+  savingsDeducted = false,
 }: {
   projectedTotal: number;
   budget: number;
   isOverCategoryBudget: boolean;
+  savingsDeducted?: boolean;
 }) {
   const ratio = budget > 0 ? projectedTotal / budget : Infinity;
 
   let status: { label: string; icon: typeof CircleCheck; color: string; bg: string };
   if (budget <= 0) {
-    status = { label: "Set Salary", icon: AlertTriangle, color: "text-amber-700 dark:text-amber-300", bg: "bg-amber-500/12" };
+    status = savingsDeducted
+      ? { label: "Fully Allocated", icon: PiggyBank, color: "text-amber-700 dark:text-amber-300", bg: "bg-amber-500/12" }
+      : { label: "Set Salary", icon: AlertTriangle, color: "text-amber-700 dark:text-amber-300", bg: "bg-amber-500/12" };
   } else if (ratio > 1) {
     status = { label: "Budget Issue", icon: TrendingDown, color: "text-destructive", bg: "bg-destructive/10" };
   } else if (ratio > 0.85 || isOverCategoryBudget) {
@@ -512,7 +728,9 @@ function BudgetStatusHealth({
         <p className={`text-lg font-bold tracking-tight ${status.color}`}>{status.label}</p>
         <p className="text-xs leading-snug text-muted-foreground">
           {budget <= 0
-            ? "Add a salary for this period"
+            ? savingsDeducted
+              ? "Available budget is used up by savings"
+              : "Add a salary for this period"
             : ratio === Infinity
               ? "No budget configured"
               : ratio > 1

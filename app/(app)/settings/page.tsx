@@ -83,6 +83,9 @@ export default function SettingsPage() {
   const [editingVariable, setEditingVariable] = useState<number | null>(null);
   const [editVariableName, setEditVariableName] = useState("");
   const [editVariableAmount, setEditVariableAmount] = useState("");
+  const [editingBudgetCat, setEditingBudgetCat] = useState<string | null>(null);
+  const [editBudgetName, setEditBudgetName] = useState("");
+  const [editBudgetAmount, setEditBudgetAmount] = useState("");
   const [rowBusy, setRowBusy] = useState(false);
   const [state, action, pending] = useActionState(saveSettings, undefined);
 
@@ -146,6 +149,87 @@ export default function SettingsPage() {
 
     return () => window.removeEventListener("budget:themechange", syncTheme);
   }, []);
+
+  useEffect(() => {
+    if (loaded && window.location.hash === "#category-budgets") {
+      document.getElementById("category-budgets")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [loaded]);
+
+  const startEditBudget = (cat: string, budget: number) => {
+    setEditingBudgetCat(cat);
+    setEditBudgetName(cat);
+    setEditBudgetAmount(String(budget));
+  };
+
+  const saveEditBudget = async (cat: string) => {
+    if (rowBusy) return;
+    const nextName = editBudgetName.trim();
+    const nextAmount = Number(editBudgetAmount);
+    if (!nextName || !Number.isFinite(nextAmount) || nextAmount <= 0) {
+      toast.error("Enter a category name and an amount greater than 0");
+      return;
+    }
+    if (nextName !== cat && categoryBudgets[nextName] !== undefined) {
+      toast.error(`A budget for "${nextName}" already exists`);
+      return;
+    }
+    setRowBusy(true);
+    try {
+      const next: Record<string, number> = {};
+      for (const [key, value] of Object.entries(categoryBudgets)) {
+        if (key === cat) {
+          next[nextName] = nextAmount;
+        } else {
+          next[key] = value;
+        }
+      }
+      setCategoryBudgets(next);
+      await saveCategoryBudgets(next);
+      setEditingBudgetCat(null);
+      toast.success("Category budget updated");
+    } catch {
+      toast.error("Could not save category budget");
+    } finally {
+      setRowBusy(false);
+    }
+  };
+
+  const handleAddBudget = async () => {
+    if (rowBusy) return;
+    const cat = budgetCategory.trim();
+    const amount = Number(budgetAmount);
+    if (!cat || !Number.isFinite(amount) || amount <= 0) return;
+    setRowBusy(true);
+    try {
+      const next = { ...categoryBudgets, [cat]: amount };
+      setCategoryBudgets(next);
+      setBudgetCategory("");
+      setBudgetAmount("");
+      await saveCategoryBudgets(next);
+      toast.success("Category budget saved");
+    } catch {
+      toast.error("Could not save category budget");
+    } finally {
+      setRowBusy(false);
+    }
+  };
+
+  const removeBudget = async (cat: string) => {
+    if (rowBusy) return;
+    setRowBusy(true);
+    try {
+      const next = { ...categoryBudgets };
+      delete next[cat];
+      setCategoryBudgets(next);
+      await saveCategoryBudgets(next);
+      toast.success("Category budget removed");
+    } catch {
+      toast.error("Could not remove category budget");
+    } finally {
+      setRowBusy(false);
+    }
+  };
 
   const addQuickAmount = () => {
     const val = parseFloat(newAmount);
@@ -576,16 +660,22 @@ export default function SettingsPage() {
 
         <div className="contents lg:flex lg:flex-col lg:gap-6">
           {/* Category Budgets */}
-          <Card>
+          <Card id="category-budgets">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Tags className="size-4 text-primary" />
                 Category Budgets
               </CardTitle>
-              <CardDescription>Monthly spending limits per category</CardDescription>
+              <CardDescription>Spending limits per category each budget period</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleAddBudget();
+                }}
+                className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_auto]"
+              >
                 <Input
                   value={budgetCategory}
                   onChange={(e) => setBudgetCategory(e.target.value)}
@@ -610,24 +700,15 @@ export default function SettingsPage() {
                   className="h-10 tnum"
                 />
                 <Button
-                  type="button"
+                  type="submit"
                   aria-label="Add category budget"
-                  disabled={!budgetCategory.trim() || !budgetAmount}
+                  disabled={rowBusy || !budgetCategory.trim() || !(Number(budgetAmount) > 0)}
                   className="col-span-2 h-10 sm:col-span-1"
-                  onClick={() => {
-                    if (budgetCategory.trim() && Number(budgetAmount) > 0) {
-                      const next = { ...categoryBudgets, [budgetCategory.trim()]: Number(budgetAmount) };
-                      setCategoryBudgets(next);
-                      saveCategoryBudgets(next);
-                      setBudgetCategory("");
-                      setBudgetAmount("");
-                    }
-                  }}
                 >
                   <Plus className="size-4" />
                   Add
                 </Button>
-              </div>
+              </form>
               {Object.keys(categoryBudgets).length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
                   No category budgets set
@@ -637,27 +718,92 @@ export default function SettingsPage() {
                   {Object.entries(categoryBudgets).map(([cat, budget]) => (
                     <div
                       key={cat}
-                      className="flex items-center justify-between rounded-xl border border-border/70 bg-muted/20 px-3 py-2"
+                      className={cn(
+                        "rounded-xl border p-3 transition-colors",
+                        editingBudgetCat === cat
+                          ? "border-primary/40 bg-card ring-4 ring-primary/5"
+                          : "border-border/70 bg-muted/20"
+                      )}
                     >
-                      <span className="truncate text-sm font-medium">{cat}</span>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <span className="text-sm font-semibold tnum">€{budget.toFixed(2)}</span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Remove budget for ${cat}`}
-                          onClick={() => {
-                            const next = { ...categoryBudgets };
-                            delete next[cat];
-                            setCategoryBudgets(next);
-                            saveCategoryBudgets(next);
+                      {editingBudgetCat === cat ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            saveEditBudget(cat);
                           }}
-                          className="size-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          className="space-y-2.5"
                         >
-                          <X className="size-4" />
-                        </Button>
-                      </div>
+                          <div className="flex items-center gap-2">
+                            <Input
+                              value={editBudgetName}
+                              onChange={(e) => setEditBudgetName(e.target.value)}
+                              placeholder="Category name"
+                              aria-label="Edit category name"
+                              className="h-10 min-w-0 flex-1"
+                              list="category-suggestions"
+                            />
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.01"
+                              value={editBudgetAmount}
+                              onChange={(e) => setEditBudgetAmount(e.target.value)}
+                              placeholder="Amount"
+                              aria-label="Edit category budget amount"
+                              className="h-10 w-24 shrink-0 tnum"
+                            />
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="submit"
+                              disabled={rowBusy || !editBudgetName.trim() || !(Number(editBudgetAmount) > 0)}
+                              className="h-10 flex-1"
+                            >
+                              {rowBusy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+                              Save
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setEditingBudgetCat(null)}
+                              disabled={rowBusy}
+                              className="h-10 flex-1"
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium">{cat}</span>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <span className="mr-1 text-sm font-semibold tnum">€{budget.toFixed(2)}</span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Edit budget for ${cat}`}
+                              title="Edit budget"
+                              disabled={rowBusy}
+                              onClick={() => startEditBudget(cat, budget)}
+                              className="size-9 text-muted-foreground hover:text-foreground"
+                            >
+                              <Pencil className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={rowBusy}
+                              aria-label={`Remove budget for ${cat}`}
+                              onClick={() => removeBudget(cat)}
+                              className="size-9 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <X className="size-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

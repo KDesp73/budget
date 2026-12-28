@@ -32,8 +32,15 @@ async function initializePaydays(): Promise<void> {
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     date TEXT NOT NULL UNIQUE,
     salary REAL,
+    savings_put_aside REAL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
+
+  try {
+    await db.execute("ALTER TABLE paydays ADD COLUMN savings_put_aside REAL");
+  } catch {
+    // Column already exists.
+  }
 
   const flagRes = await db.execute(
     "SELECT value FROM settings WHERE key = 'paydays_seeded'"
@@ -109,11 +116,15 @@ async function initializePaydays(): Promise<void> {
 
 export async function getPaydayRows(): Promise<Payday[]> {
   await ensurePaydaysReady();
-  const res = await db.execute("SELECT id, date, salary FROM paydays ORDER BY date ASC");
+  const res = await db.execute("SELECT id, date, salary, savings_put_aside FROM paydays ORDER BY date ASC");
   return res.rows.map((r) => ({
     id: Number(r.id),
     date: String(r.date),
     salary: r.salary === null || r.salary === undefined ? null : Number(r.salary),
+    savingsPutAside:
+      r.savings_put_aside === null || r.savings_put_aside === undefined
+        ? null
+        : Number(r.savings_put_aside),
   }));
 }
 

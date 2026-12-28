@@ -129,6 +129,36 @@ export async function deletePayday(id: number): Promise<{ ok: boolean; error?: s
   return { ok: true };
 }
 
+export async function setPeriodSavingsPutAside(
+  paydayId: number,
+  amount: number | null
+): Promise<{ ok: boolean; error?: string; periodKey?: string }> {
+  await verifySession();
+  await ensurePaydaysReady();
+
+  if (!Number.isInteger(paydayId) || paydayId <= 0) {
+    return { ok: false, error: "Invalid period." };
+  }
+
+  const existing = await db.execute("SELECT id, date FROM paydays WHERE id = ?", [paydayId]);
+  if (existing.rows.length === 0) return { ok: false, error: "Payday not found." };
+
+  let value: number | null = null;
+  if (amount !== null) {
+    if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+      return { ok: false, error: "Enter an amount greater than 0." };
+    }
+    if (amount > 100_000_000) {
+      return { ok: false, error: "Enter a smaller amount." };
+    }
+    value = Math.round(amount * 100) / 100;
+  }
+
+  await db.execute("UPDATE paydays SET savings_put_aside = ? WHERE id = ?", [value, paydayId]);
+  revalidateAll();
+  return { ok: true, periodKey: String(existing.rows[0].date) };
+}
+
 export async function getPeriodDashboardData(
   selectedKey: string | null
 ): Promise<PeriodDashboardData> {

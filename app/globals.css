@@ -190,3 +190,11 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* Sonner richColors light text defaults fall below WCAG AA 4.5:1; darken for AA compliance. */
+[data-sonner-toaster].budget-toaster[data-sonner-theme="light"] {
+  --success-text: hsl(135, 90%, 24%);
+  --info-text: hsl(212, 92%, 36%);
+  --warning-text: hsl(26, 90%, 28%);
+  --error-text: hsl(358, 85%, 36%);
+}

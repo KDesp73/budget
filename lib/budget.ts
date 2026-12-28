@@ -54,19 +54,21 @@ export type Payday = {
   id: number;
   date: string; // YYYY-MM-DD payday date
   salary: number | null; // salary snapshot for the period starting on this date (null = follow default)
+  savingsPutAside?: number | null; // amount actually put aside for this period (null = not put aside)
 };
 
 export type BudgetPeriod = {
   key: string; // unique key = startDate (payday date)
   paydayId: number;
   startDate: string; // inclusive payday date
-  endDate: string; // inclusive last day of period (day before next payday, or today for an open period)
+  endDate: string; // inclusive last day for expense math (min(day before next payday, today))
   nextPayday: string | null; // next payday date (exclusive boundary), null when no next payday logged
-  isOpen: boolean; // true when this is the latest payday period (no next payday logged yet)
+  isOpen: boolean; // true when period has not ended yet (no next payday, or next payday is after today)
   isCurrent: boolean; // true when today falls inside this period
-  days: number | null; // total days in period (null while open)
+  days: number | null; // scheduled days when next payday is known (null for open-ended latest period)
   salary: number; // resolved salary for this period
   hasCustomSalary: boolean; // true when this period has its own salary snapshot/override
+  savingsPutAside: number | null; // savings put aside for this period (null = not deducted from budget)
   shortLabel: string; // e.g. "Nov 28 – Dec 27" or "Dec 28 – today"
   label: string; // e.g. "Nov 28, 2026 – Dec 27, 2026" or "Dec 28, 2026 – ongoing"
 };
@@ -75,7 +77,8 @@ export type BudgetPeriod = {
  * Build contiguous, non-overlapping budget periods from recorded payday dates.
  * Each period runs from its payday (inclusive) until the next payday (exclusive),
  * i.e. through the day before the next payday. The latest period is open-ended
- * until the next payday is logged.
+ * until the next payday is logged. A period whose next payday is in the future is
+ * still open (`isOpen`), and its `endDate` is clamped to today for expense queries.
  */
 export function buildBudgetPeriods(
   paydays: Payday[],
@@ -96,8 +99,9 @@ export function buildBudgetPeriods(
 
   return unique.map((p, i) => {
     const next = unique[i + 1] ?? null;
-    const isOpen = next === null;
-    const endDate = next ? addDaysISO(next.date, -1) : todayStr;
+    const scheduledEnd = next ? addDaysISO(next.date, -1) : null;
+    const isOpen = scheduledEnd === null || scheduledEnd >= todayStr;
+    const endDate = scheduledEnd !== null && scheduledEnd < todayStr ? scheduledEnd : todayStr;
     const queryEnd = endDate < p.date ? p.date : endDate;
     const isCurrent = todayStr >= p.date && (next === null || todayStr < next.date);
     const days = next ? diffDaysISO(p.date, next.date) : null;
@@ -117,6 +121,10 @@ export function buildBudgetPeriods(
       days,
       salary: p.salary !== null && p.salary !== undefined ? Number(p.salary) : defaultSalary,
       hasCustomSalary: p.salary !== null && p.salary !== undefined,
+      savingsPutAside:
+        p.savingsPutAside !== null && p.savingsPutAside !== undefined
+          ? Number(p.savingsPutAside)
+          : null,
       shortLabel: isOpen ? `${shortStart} – today` : `${shortStart} – ${shortEnd}`,
       label: isOpen
         ? `${formatShort(p.date, true)} – today`
