@@ -27,7 +27,8 @@ export function formatLocalDate(
   options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }
 ): string {
   if (!dateStr) return "";
-  return parseLocalDate(dateStr).toLocaleDateString("default", options);
+  // Fixed locale keeps SSR (server locale) and client hydration identical.
+  return parseLocalDate(dateStr).toLocaleDateString("en-US", options);
 }
 
 /** Today's date as YYYY-MM-DD in the user's local timezone. */

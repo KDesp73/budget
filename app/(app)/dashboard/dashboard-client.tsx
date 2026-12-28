@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useCallback, useMemo, useTransition } from "react";
-import { getExpensesByDateRange, getPreviousPeriodData, getMultiPeriodTotals, getRecentExpenses, exportDateRangeCSV } from "@/app/actions/expenses";
+import { useState, useCallback, useRef, useTransition } from "react";
+import { exportDateRangeCSV, getRecentExpenses, type Expense } from "@/app/actions/expenses";
+import { getSettings, type Settings } from "@/app/actions/settings";
+import { getPeriodDashboardData } from "@/app/actions/paydays";
 import {
   Card,
   CardHeader,
@@ -9,7 +11,9 @@ import {
   CardDescription,
   CardContent,
 } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Download,
@@ -25,6 +29,9 @@ import {
   ReceiptText,
   Euro,
   Loader2,
+  Banknote,
+  CalendarClock,
+  Pencil,
 } from "lucide-react";
 import SpendingChart from "./spending-chart";
 import CategoryPie from "./category-pie";
@@ -34,100 +41,106 @@ import TrendChart from "./trend-chart";
 import RecentTransactions from "./recent-transactions";
 import DayOfWeekChart from "./day-of-week-chart";
 import StatCard from "@/components/stat-card";
-import type { DailyTotal, Expense, PeriodSummary } from "@/app/actions/expenses";
-import type { Settings } from "@/app/actions/settings";
-import { getBudgetDateRange, getPeriodLabel, getDaysInBudgetPeriod } from "@/lib/budget";
-import { formatLocalDate, parseLocalDate } from "@/lib/format";
+import EmptyState from "@/components/empty-state";
+import { PaydayModal, type PaydayModalState } from "../payday-components";
+import type { PeriodDashboardData } from "@/lib/dashboard-period";
+import { diffDaysISO } from "@/lib/budget";
+import { formatLocalDate, todayInputDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export default function DashboardClient({
-  initialYear,
-  initialMonth,
-  initialData,
+  initialBundle,
   initialSettings,
   initialMonthly,
-  initialPreviousData,
-  initialTrendData,
   initialRecentExpenses,
   initialCategories,
 }: {
-  initialYear: number;
-  initialMonth: number;
-  initialData: DailyTotal[];
+  initialBundle: PeriodDashboardData;
   initialSettings: Settings;
   initialMonthly: Expense[];
-  initialPreviousData: DailyTotal[];
-  initialTrendData: PeriodSummary[];
   initialRecentExpenses: Expense[];
   initialCategories: string[];
 }) {
-  const [year, setYear] = useState(initialYear);
-  const [month, setMonth] = useState(initialMonth);
-  const [data, setData] = useState(initialData);
-  const [previousData, setPreviousData] = useState(initialPreviousData);
-  const [trendData, setTrendData] = useState(initialTrendData);
+  const router = useRouter();
+  const [bundle, setBundle] = useState<PeriodDashboardData>(initialBundle);
   const [recentExpenses, setRecentExpenses] = useState(initialRecentExpenses);
-  const [settings] = useState(initialSettings);
+  const [settings, setSettings] = useState(initialSettings);
   const [monthlyExpenses] = useState(initialMonthly);
   const [categories] = useState(initialCategories);
   const [isPending, startTransition] = useTransition();
   const [exporting, setExporting] = useState(false);
-  const paydayDay = settings.paydayDay || 1;
+  const [modal, setModal] = useState<PaydayModalState>(null);
+  const requestIdRef = useRef(0);
 
-  const fetchPeriod = useCallback(async (y: number, m: number) => {
-    const { startDate: s, endDate: e } = getBudgetDateRange(paydayDay, y, m);
-    const [result, prevData, trend, recent] = await Promise.all([
-      getExpensesByDateRange(s, e),
-      getPreviousPeriodData(paydayDay, y, m),
-      getMultiPeriodTotals(paydayDay, y, m, 6),
-      getRecentExpenses(10),
-    ]);
-    setData(result);
-    setPreviousData(prevData);
-    setTrendData(trend);
-    setRecentExpenses(recent);
-  }, [paydayDay]);
+  const { periods, selectedKey, data, previousData, trendData } = bundle;
+
+  const loadPeriod = useCallback((key: string | null) => {
+    const reqId = ++requestIdRef.current;
+    startTransition(async () => {
+      try {
+        const [nextBundle, recent, nextSettings] = await Promise.all([
+          getPeriodDashboardData(key),
+          getRecentExpenses(10),
+          getSettings(),
+        ]);
+        if (reqId !== requestIdRef.current) return;
+        setBundle(nextBundle);
+        setRecentExpenses(recent);
+        setSettings(nextSettings);
+      } catch {
+        // Keep showing the last loaded period if a refresh fails.
+      }
+    });
+  }, []);
+
+  const handlePaydayChanged = useCallback(
+    (periodKey?: string) => {
+      loadPeriod(periodKey ?? null);
+      router.refresh();
+    },
+    [loadPeriod, router]
+  );
+
+  const foundIdx = periods.findIndex((p) => p.key === selectedKey);
+  const currentIdx = foundIdx >= 0 ? foundIdx : periods.length - 1;
+  const period = periods[currentIdx] ?? null;
 
   const goPrev = () => {
-    const newMonth = month === 1 ? 12 : month - 1;
-    const newYear = month === 1 ? year - 1 : year;
-    setMonth(newMonth);
-    setYear(newYear);
-    startTransition(async () => {
-      await fetchPeriod(newYear, newMonth);
-    });
+    if (currentIdx > 0) loadPeriod(periods[currentIdx - 1].key);
   };
 
   const goNext = () => {
-    const newMonth = month === 12 ? 1 : month + 1;
-    const newYear = month === 12 ? year + 1 : year;
-    setMonth(newMonth);
-    setYear(newYear);
-    startTransition(async () => {
-      await fetchPeriod(newYear, newMonth);
-    });
+    if (currentIdx >= 0 && currentIdx < periods.length - 1) {
+      loadPeriod(periods[currentIdx + 1].key);
+    }
   };
 
-  const { startDate, endDate } = useMemo(() => getBudgetDateRange(paydayDay, year, month), [paydayDay, year, month]);
-  const periodLabel = useMemo(() => getPeriodLabel(paydayDay, year, month), [paydayDay, year, month]);
-  const daysInPeriod = useMemo(() => getDaysInBudgetPeriod(paydayDay, year, month), [paydayDay, year, month]);
+  const goCurrent = () => loadPeriod(null);
 
-  const totalThisPeriod = data.reduce((sum, d) => sum + d.total, 0);
-  const savingsTarget = (settings.monthlySalary * settings.savingsPercentage) / 100;
-  const remaining = settings.monthlySalary - totalThisPeriod;
+  const todayStr = todayInputDate();
+  const startDate = period?.startDate ?? todayStr;
+  const endDate = period?.endDate ?? todayStr;
 
-  const today = new Date();
-  const periodStart = parseLocalDate(startDate);
-  const periodEnd = parseLocalDate(endDate);
-  periodEnd.setHours(23, 59, 59, 999);
-  const isCurrentPeriod = today >= periodStart && today <= periodEnd;
-  const currentDayOffset = isCurrentPeriod
-    ? Math.round((today.getTime() - periodStart.getTime()) / (1000 * 60 * 60 * 24)) + 1
-    : daysInPeriod;
+  const daysElapsed = period ? Math.max(diffDaysISO(startDate, endDate) + 1, 1) : 1;
+  const closedPeriodLengths = periods
+    .filter((p) => p.days !== null && p.days > 0)
+    .slice(-3)
+    .map((p) => p.days as number);
+  const estimatedOpenDays =
+    closedPeriodLengths.length > 0
+      ? Math.round(closedPeriodLengths.reduce((a, b) => a + b, 0) / closedPeriodLengths.length)
+      : 30;
+  const daysInPeriod = period?.days ?? Math.max(estimatedOpenDays, daysElapsed);
+  const currentDayOffset = daysElapsed;
   const daysLeft = Math.max(daysInPeriod - currentDayOffset, 0);
 
-  const dailyAvg = currentDayOffset > 0 ? totalThisPeriod / currentDayOffset : 0;
-  const projectedTotal = dailyAvg * daysInPeriod;
+  const periodSalary = period?.salary ?? settings.monthlySalary;
+  const totalThisPeriod = data.reduce((sum, d) => sum + d.total, 0);
+  const savingsTarget = (periodSalary * settings.savingsPercentage) / 100;
+  const remaining = periodSalary - totalThisPeriod;
+
+  const dailyAvg = totalThisPeriod / currentDayOffset;
+  const projectedTotal = period && !period.isOpen ? totalThisPeriod : dailyAvg * daysInPeriod;
 
   const categoryBudgetTotals = Object.fromEntries(
     Object.keys(settings.categoryBudgets).map((cat) => {
@@ -143,7 +156,7 @@ export default function DashboardClient({
     ([cat, budget]) => (categoryBudgetTotals[cat] ?? 0) > budget
   );
 
-  const rawSpentPct = settings.monthlySalary > 0 ? (totalThisPeriod / settings.monthlySalary) * 100 : 0;
+  const rawSpentPct = periodSalary > 0 ? (totalThisPeriod / periodSalary) * 100 : 0;
   const spentPct = Math.min(rawSpentPct, 100);
 
   const handleExport = async () => {
@@ -162,47 +175,136 @@ export default function DashboardClient({
     }
   };
 
-  if (settings.monthlySalary === 0 && monthlyExpenses.length === 0) {
+  const paydayModal = (
+    <PaydayModal
+      modal={modal}
+      onClose={() => setModal(null)}
+      onChanged={handlePaydayChanged}
+    />
+  );
+
+  if (!period) {
     return (
-      <div className="mx-auto flex w-full max-w-lg flex-col items-center gap-4 p-6 pt-20 text-center">
-        <div className="flex size-14 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
-          <SettingsIcon className="size-7" />
-        </div>
-        <h2 className="text-xl font-bold tracking-tight">Welcome to Budget</h2>
-        <p className="text-sm text-muted-foreground">
-          Start by configuring your monthly salary and adding your fixed expenses in Settings.
-        </p>
-        <Link href="/settings" className={cn(buttonVariants({ size: "lg" }), "mt-2")}>
-          Go to Settings
-        </Link>
+      <div className="mx-auto flex w-full max-w-lg flex-col gap-4 px-4 pt-10 text-center">
+        <EmptyState
+          icon={CalendarClock}
+          title={settings.monthlySalary === 0 && monthlyExpenses.length === 0 ? "Welcome to Budget" : "No paydays logged yet"}
+          description="Log your most recent payday to start your budget month. Each budget period runs from one payday until your next payday — never a fixed 30 days."
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={() => setModal({ view: "log", initialDate: todayStr })}>
+                <Banknote className="size-4" />
+                I got paid today
+              </Button>
+              <Link href="/settings" className={buttonVariants({ variant: "outline" })}>
+                <SettingsIcon className="size-4" />
+                Go to Settings
+              </Link>
+            </div>
+          }
+        />
+        {paydayModal}
       </div>
     );
   }
 
+  const periodRangeText = period.isOpen
+    ? `${formatLocalDate(period.startDate, { month: "short", day: "numeric", year: "numeric" })} – today`
+    : `${formatLocalDate(period.startDate, { month: "short", day: "numeric", year: "numeric" })} – ${formatLocalDate(period.endDate, { month: "short", day: "numeric", year: "numeric" })}`;
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 pt-4 sm:gap-6 sm:pt-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Dashboard</h1>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Dashboard</h1>
+            {period.isCurrent && (
+              <Badge variant="secondary" className="text-[11px]">
+                Current period
+              </Badge>
+            )}
+            {period.isOpen && (
+              <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground">
+                Until next payday
+              </Badge>
+            )}
+          </div>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm tnum">
-            {formatLocalDate(startDate, { month: "short", day: "numeric" })} – {formatLocalDate(endDate, { month: "short", day: "numeric", year: "numeric" })}
+            {periodRangeText}
+            {!period.isOpen && period.days !== null && ` · ${period.days} days`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-0.5 rounded-xl border border-border bg-card p-1 shadow-2xs">
-            <Button variant="ghost" size="icon" onClick={goPrev} aria-label="Previous period" title="Previous period" className="size-9 rounded-lg">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={goPrev}
+              disabled={currentIdx <= 0}
+              aria-label="Previous period"
+              title="Previous period"
+              className="size-9 rounded-lg"
+            >
               <ChevronLeft className="size-4" />
             </Button>
-            <span className="min-w-[112px] px-1 text-center text-xs font-semibold sm:min-w-[132px] sm:text-sm">
-              {periodLabel}
+            <span className="min-w-[124px] px-1 text-center text-xs font-semibold sm:min-w-[136px] sm:text-sm">
+              {period.shortLabel}
             </span>
-            <Button variant="ghost" size="icon" onClick={goNext} aria-label="Next period" title="Next period" className="size-9 rounded-lg">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={goNext}
+              disabled={currentIdx >= periods.length - 1}
+              aria-label="Next period"
+              title="Next period"
+              className="size-9 rounded-lg"
+            >
               <ChevronRight className="size-4" />
             </Button>
           </div>
+          {!period.isCurrent && (
+            <Button variant="secondary" onClick={goCurrent} className="h-11">
+              Today
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setModal({ view: "edit", period })}
+            aria-label="Edit this period's payday or salary"
+            title="Edit this period's payday or salary"
+            className="size-11"
+          >
+            <Pencil className="size-4" />
+          </Button>
           <Button variant="outline" size="icon" onClick={handleExport} disabled={exporting} aria-label="Export CSV" title="Export CSV" className="size-11">
             {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+          </Button>
+        </div>
+      </div>
+
+      {/* Payday actions */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+            <Banknote className="size-4" />
+          </span>
+          <div>
+            <p className="text-sm font-semibold tracking-tight">Payday to payday</p>
+            <p className="text-xs text-muted-foreground">
+              Budget months start on each payday and end the day before your next payday.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => setModal({ view: "log", initialDate: todayStr })} className="flex-1 sm:flex-none">
+            <Banknote className="size-4" />
+            I got paid today
+          </Button>
+          <Button variant="outline" onClick={() => setModal({ view: "manage" })} className="flex-1 sm:flex-none">
+            <CalendarClock className="size-4" />
+            Paydays
           </Button>
         </div>
       </div>
@@ -217,8 +319,8 @@ export default function DashboardClient({
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard
-            label="Monthly Salary"
-            value={`€${settings.monthlySalary.toFixed(2)}`}
+            label="Period Salary"
+            value={`€${periodSalary.toFixed(2)}`}
             icon={Wallet}
             tint="primary"
           />
@@ -258,13 +360,17 @@ export default function DashboardClient({
         <Card>
           <CardHeader>
             <CardTitle>Budget Status</CardTitle>
-            <CardDescription>Health check and pace for this budget period</CardDescription>
+            <CardDescription>
+              {period.isOpen
+                ? `In progress · day ${daysElapsed} of this period (projected over ${daysInPeriod} days)`
+                : `Payday period · ${daysInPeriod} days`}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
               <BudgetStatusHealth
                 projectedTotal={projectedTotal}
-                budget={settings.monthlySalary}
+                budget={periodSalary}
                 isOverCategoryBudget={isOverCategoryBudget}
               />
               <div className="space-y-2.5 rounded-2xl border border-border/60 bg-muted/20 p-4">
@@ -274,12 +380,14 @@ export default function DashboardClient({
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Projected total</span>
-                  <span className={`font-semibold tnum ${projectedTotal > settings.monthlySalary ? "text-destructive" : ""}`}>
+                  <span className={`font-semibold tnum ${projectedTotal > periodSalary ? "text-destructive" : ""}`}>
                     €{projectedTotal.toFixed(2)}
                   </span>
                 </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Per day ({daysLeft}d left)</span>
+                <div className="flex justify-between gap-2 text-sm">
+                  <span className="text-muted-foreground">
+                    {period.isOpen ? `Per day (est. ${daysLeft}d left)` : `Per day (${daysLeft}d left)`}
+                  </span>
                   <span className={`font-semibold tnum ${remaining < 0 ? "text-destructive" : ""}`}>
                     €{daysLeft > 0 ? (remaining / daysLeft).toFixed(2) : remaining.toFixed(2)}
                   </span>
@@ -287,7 +395,7 @@ export default function DashboardClient({
                 <div className="flex justify-between border-t border-border/60 pt-2.5 text-sm">
                   <span className="text-muted-foreground">Days with expenses</span>
                   <span className="font-semibold tnum">
-                    {data.filter((d) => d.total > 0).length} / {daysInPeriod}
+                    {data.filter((d) => d.total > 0).length} / {daysElapsed}
                   </span>
                 </div>
               </div>
@@ -311,14 +419,11 @@ export default function DashboardClient({
         <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <CalendarGrid
+              key={period.key}
               data={data}
               startDate={startDate}
               endDate={endDate}
-              onChanged={() => {
-                startTransition(async () => {
-                  await fetchPeriod(year, month);
-                });
-              }}
+              onChanged={() => loadPeriod(period.key)}
             />
           </div>
           <div className="lg:col-span-5">
@@ -368,6 +473,8 @@ export default function DashboardClient({
           </Card>
         )}
       </div>
+
+      {paydayModal}
     </div>
   );
 }
@@ -405,7 +512,7 @@ function BudgetStatusHealth({
         <p className={`text-lg font-bold tracking-tight ${status.color}`}>{status.label}</p>
         <p className="text-xs leading-snug text-muted-foreground">
           {budget <= 0
-            ? "Add your salary in Settings"
+            ? "Add a salary for this period"
             : ratio === Infinity
               ? "No budget configured"
               : ratio > 1

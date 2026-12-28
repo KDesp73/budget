@@ -28,11 +28,11 @@ export default function PreviousComparison({
   const isUp = delta > 0;
   const isDown = delta < 0;
   const Icon = isUp ? TrendingUp : isDown ? TrendingDown : Minus;
-  const colorClass = isUp ? "text-destructive" : isDown ? "text-emerald-500" : "text-muted-foreground";
+  const colorClass = isUp ? "text-destructive" : isDown ? "text-success" : "text-muted-foreground";
   const badgeBg = isUp
     ? "bg-destructive/10"
     : isDown
-      ? "bg-emerald-500/12"
+      ? "bg-success/12"
       : "bg-muted";
 
   return (

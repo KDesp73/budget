@@ -1,15 +1,17 @@
 "use client";
 
 import { useState, useEffect, useRef, useTransition, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { addExpense, getTodaysExpenses, getExpenses, deleteExpense, updateExpense } from "@/app/actions/expenses";
 import { getSettings } from "@/app/actions/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { Plus, X, Pencil, Check, Loader2, ReceiptText, Target, TriangleAlert } from "lucide-react";
+import { Plus, X, Pencil, Check, Loader2, ReceiptText, Target, TriangleAlert, Banknote } from "lucide-react";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/confirm-dialog";
 import EmptyState from "@/components/empty-state";
+import { PaydayModal, type PaydayModalState } from "./payday-components";
 import { cn } from "@/lib/utils";
 import { formatLocalDate, getCategoryMeta, todayInputDate } from "@/lib/format";
 import type { Expense } from "@/app/actions/expenses";
@@ -47,6 +49,8 @@ export default function QuickLog({
   const [rowPending, setRowPending] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const [pending, startTransition] = useTransition();
+  const [paydayModal, setPaydayModal] = useState<PaydayModalState>(null);
+  const router = useRouter();
 
   const filteredExpenses = useMemo(
     () => expenses.filter((e) => !excludedNames.includes(e.name)),
@@ -225,6 +229,24 @@ export default function QuickLog({
           )}
         </div>
       </section>
+
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/80 px-3.5 py-2.5">
+        <span className="text-xs text-muted-foreground">Budget months run payday to payday</span>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => setPaydayModal({ view: "log", initialDate: todayInputDate() })}
+        >
+          <Banknote className="size-3.5" />
+          I got paid today
+        </Button>
+      </div>
+      <PaydayModal
+        modal={paydayModal}
+        onClose={() => setPaydayModal(null)}
+        onChanged={() => router.refresh()}
+      />
 
       {/* Quick-add composer */}
       <Card className="border-border/80">

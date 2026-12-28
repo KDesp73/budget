@@ -99,7 +99,10 @@ export default function CalendarGrid({
     <Card className="flex h-full flex-col">
       <CardHeader>
         <CardTitle>Calendar</CardTitle>
-        <CardDescription>Heatmap of daily spending intensity</CardDescription>
+        <CardDescription>
+          {formatLocalDate(startDate, { month: "short", day: "numeric" })} –{" "}
+          {formatLocalDate(endDate, { month: "short", day: "numeric" })} · daily spending intensity
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col">
         <div className="grid grid-cols-7 gap-1 sm:gap-1.5">

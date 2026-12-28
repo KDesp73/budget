@@ -14,6 +14,7 @@ import { BarChart3 } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import EmptyState from "@/components/empty-state";
 import { tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle, axisTickStyle } from "./chart-tooltip";
+import { formatLocalDate } from "@/lib/format";
 import type { DailyTotal } from "@/app/actions/expenses";
 
 const formatCurrency = (n: number) => `€${n.toFixed(0)}`;
@@ -27,7 +28,7 @@ export default function SpendingChart({
 }) {
   const chartData = data
     .filter((d) => d.total > 0)
-    .map((d) => ({ day: d.day, amount: d.total }));
+    .map((d) => ({ date: d.date, amount: d.total }));
 
   const showGoalLine = dailyGoal !== undefined && dailyGoal > 0 && chartData.some((d) => d.amount >= dailyGoal * 0.5);
 
@@ -63,7 +64,8 @@ export default function SpendingChart({
                 </defs>
                 <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--border)" strokeOpacity={0.8} />
                 <XAxis
-                  dataKey="day"
+                  dataKey="date"
+                  tickFormatter={(value) => formatLocalDate(String(value), { month: "short", day: "numeric" })}
                   tickLine={false}
                   axisLine={false}
                   tick={axisTickStyle}
@@ -94,7 +96,7 @@ export default function SpendingChart({
                 <Tooltip
                   cursor={{ fill: "var(--muted)", opacity: 0.6, radius: 6 }}
                   formatter={(value) => [`€${Number(value).toFixed(2)}`, "Spent"]}
-                  labelFormatter={(day) => `Day ${day}`}
+                  labelFormatter={(date) => formatLocalDate(String(date), { weekday: "short", month: "short", day: "numeric" })}
                   contentStyle={tooltipContentStyle}
                   labelStyle={tooltipLabelStyle}
                   itemStyle={tooltipItemStyle}

@@ -36,20 +36,21 @@ import {
   Tags,
   Zap,
   UserRound,
+  CalendarClock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { todayInputDate } from "@/lib/format";
+import { formatLocalDate, todayInputDate } from "@/lib/format";
 import type { Expense } from "@/app/actions/expenses";
+import { PaydayList } from "../payday-components";
 
 function formatLastPaid(lastPaid: string | null) {
   if (!lastPaid) return "Never";
-  const [year, month, day] = lastPaid.split("-").map(Number);
-  if (!year || !month || !day) return "Never";
-  return new Date(year, month - 1, day).toLocaleDateString("default", {
+  const formatted = formatLocalDate(lastPaid, {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
+  return formatted || "Never";
 }
 
 function LastPaidBadge({ lastPaid }: { lastPaid: string | null }) {
@@ -66,7 +67,6 @@ export default function SettingsPage() {
   const [salary, setSalary] = useState("");
   const [percentage, setPercentage] = useState("");
   const [dailyGoal, setDailyGoal] = useState("");
-  const [paydayDay, setPaydayDay] = useState("1");
   const [monthlyExpenses, setMonthlyExpenses] = useState<Expense[]>([]);
   const [variableExpenses, setVariableExpenses] = useState<Expense[]>([]);
   const [quickItems, setQuickItems] = useState<string[]>([]);
@@ -138,7 +138,6 @@ export default function SettingsPage() {
       setSalary(String(s.monthlySalary));
       setPercentage(String(s.savingsPercentage));
       setDailyGoal(String(s.dailyGoal));
-      setPaydayDay(String(s.paydayDay));
       setQuickItems(s.quickItems);
       setQuickAmounts(s.quickAmounts);
       setCategoryBudgets(s.categoryBudgets);
@@ -374,27 +373,9 @@ export default function SettingsPage() {
                       className="h-11"
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="payday_day" className="text-xs font-medium text-muted-foreground">
-                      Payday Day of Month
-                    </label>
-                    <Input
-                      id="payday_day"
-                      name="payday_day"
-                      type="number"
-                      inputMode="numeric"
-                      min="1"
-                      max="31"
-                      step="1"
-                      value={paydayDay}
-                      onChange={(e) => setPaydayDay(e.target.value)}
-                      placeholder="1"
-                      className="h-11"
-                    />
-                  </div>
                 </div>
                 <p className="rounded-xl bg-muted/45 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                  Your budget resets on payday. Each budget period is 30 days. Default: 1st of the month.
+                  Changing salary updates <span className="font-medium text-foreground">current and future</span> budget periods — past periods keep the salary they had. Each budget month runs from one payday to your next payday (not a fixed 30 days).
                 </p>
                 {state?.success && (
                   <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400" role="status">
@@ -402,11 +383,32 @@ export default function SettingsPage() {
                     Settings saved
                   </p>
                 )}
+                {state?.error && (
+                  <p className="text-xs font-medium text-destructive" role="alert">
+                    {state.error}
+                  </p>
+                )}
                 <Button type="submit" disabled={pending} className="w-full sm:w-auto">
                   {pending && <Loader2 className="size-4 animate-spin" />}
                   {pending ? "Saving..." : "Save Budget Settings"}
                 </Button>
               </form>
+            </CardContent>
+          </Card>
+
+          {/* Paydays */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <CalendarClock className="size-4 text-primary" />
+                Paydays
+              </CardTitle>
+              <CardDescription>
+                Add missed paydays or correct past ones — each period runs from payday to next payday
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PaydayList />
             </CardContent>
           </Card>
 

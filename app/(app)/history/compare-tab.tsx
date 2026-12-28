@@ -57,7 +57,7 @@ function Delta({ a, b }: { a: number; b: number }) {
           ? "text-muted-foreground"
           : up
             ? "text-destructive"
-            : "text-emerald-500"
+            : "text-success"
       }`}
     >
       {up ? "+" : ""}
@@ -452,7 +452,7 @@ function MetricRow({
         {daysDiff !== null ? (
           <span
             className={`text-xs font-semibold tabular-nums ${
-              daysDiff > 0 ? "text-destructive" : daysDiff < 0 ? "text-emerald-500" : "text-muted-foreground"
+              daysDiff > 0 ? "text-destructive" : daysDiff < 0 ? "text-success" : "text-muted-foreground"
             }`}
           >
             {daysDiff > 0 ? `+${daysDiff}` : daysDiff}

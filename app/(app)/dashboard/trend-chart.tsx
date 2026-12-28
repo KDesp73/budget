@@ -21,16 +21,18 @@ export default function TrendChart({
   data: PeriodSummary[];
 }) {
   const chartData = data.map((d) => ({
-    label: d.label.length > 12 ? d.label.slice(0, 10) + "…" : d.label,
+    label: d.label,
     amount: d.total,
-    fullLabel: d.label,
+    fullLabel: d.fullLabel ?? d.label,
   }));
 
   return (
     <Card className="flex h-full flex-col">
       <CardHeader>
         <CardTitle>Spending Trend</CardTitle>
-        <CardDescription>Last 6 budget periods compared</CardDescription>
+        <CardDescription>
+          {data.length > 1 ? `Last ${data.length} payday periods compared` : "Current payday period"}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex-1 min-h-0">
         {chartData.length === 0 ? (
