@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import {
   getExpensesByMonth,
   getExpenseMonths,
@@ -13,23 +14,19 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
+  Legend,
 } from "recharts";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { ArrowLeftRight } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import EmptyState from "@/components/empty-state";
+import { ArrowLeftRight, BarChart3, CalendarRange, Loader2, Plus } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle, axisTickStyle } from "../dashboard/chart-tooltip";
 import type { DailyTotal, MonthSummary } from "@/app/actions/expenses";
 
-const COLOR_A = "hsl(239, 84%, 67%)";
-const COLOR_B = "hsl(271, 76%, 53%)";
-
-const TOOLTIP_STYLE = {
-  backgroundColor: "var(--card)",
-  border: "1px solid var(--border)",
-  borderRadius: "0.75rem",
-  color: "var(--card-foreground)",
-  fontSize: "12px",
-  padding: "8px 10px",
-};
+const COLOR_A = "var(--chart-3)";
+const COLOR_B = "var(--chart-1)";
 
 function summarize(d: DailyTotal[] | null) {
   if (!d) return null;
@@ -71,21 +68,30 @@ function Delta({ a, b }: { a: number; b: number }) {
 
 export default function CompareTab() {
   const [months, setMonths] = useState<MonthSummary[]>([]);
+  const [monthsLoaded, setMonthsLoaded] = useState(false);
   const [keyA, setKeyA] = useState("");
   const [keyB, setKeyB] = useState("");
-  const [dataA, setDataA] = useState<DailyTotal[] | null>(null);
-  const [dataB, setDataB] = useState<DailyTotal[] | null>(null);
+  const [resA, setResA] = useState<{ key: string; data: DailyTotal[] } | null>(null);
+  const [resB, setResB] = useState<{ key: string; data: DailyTotal[] } | null>(null);
+
+  const dataA = keyA !== "" && resA?.key === keyA ? resA.data : null;
+  const dataB = keyB !== "" && resB?.key === keyB ? resB.data : null;
+  const loadingA = keyA !== "" && resA?.key !== keyA;
+  const loadingB = keyB !== "" && resB?.key !== keyB;
 
   useEffect(() => {
-    getExpenseMonths().then((m) => {
-      setMonths(m);
-      if (m.length >= 2) {
-        setKeyA(`${m[1].year}-${m[1].month}`);
-        setKeyB(`${m[0].year}-${m[0].month}`);
-      } else if (m.length === 1) {
-        setKeyB(`${m[0].year}-${m[0].month}`);
-      }
-    });
+    getExpenseMonths()
+      .then((m) => {
+        setMonths(m);
+        if (m.length >= 2) {
+          setKeyA(`${m[1].year}-${m[1].month}`);
+          setKeyB(`${m[0].year}-${m[0].month}`);
+        } else if (m.length === 1) {
+          setKeyB(`${m[0].year}-${m[0].month}`);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setMonthsLoaded(true));
   }, []);
 
   const monthA = months.find((m) => `${m.year}-${m.month}` === keyA) ?? null;
@@ -95,9 +101,11 @@ export default function CompareTab() {
     if (!keyA) return;
     let cancelled = false;
     const [y, m] = keyA.split("-").map(Number);
-    getExpensesByMonth(y, m).then((d) => {
-      if (!cancelled) setDataA(d);
-    });
+    getExpensesByMonth(y, m)
+      .then((d) => {
+        if (!cancelled) setResA({ key: keyA, data: d });
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -107,9 +115,11 @@ export default function CompareTab() {
     if (!keyB) return;
     let cancelled = false;
     const [y, m] = keyB.split("-").map(Number);
-    getExpensesByMonth(y, m).then((d) => {
-      if (!cancelled) setDataB(d);
-    });
+    getExpensesByMonth(y, m)
+      .then((d) => {
+        if (!cancelled) setResB({ key: keyB, data: d });
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -142,177 +152,219 @@ export default function CompareTab() {
       .sort((x, y) => y.b + y.a - (x.b + x.a));
   }, [dataA, dataB]);
 
-  if (months.length === 0) {
+  if (!monthsLoaded) {
     return (
-      <div className="animate-pulse space-y-6">
-        <div className="space-y-3">
-          <div className="h-9 rounded bg-muted" />
-          <div className="h-9 rounded bg-muted" />
-        </div>
-        <div className="h-44 rounded-xl border" />
+      <div className="space-y-5">
+        <Card>
+          <CardContent className="space-y-4 pt-5">
+            <div className="flex justify-between">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-9 w-24 rounded-xl" />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Skeleton className="h-16 rounded-xl" />
+              <Skeleton className="h-16 rounded-xl" />
+            </div>
+          </CardContent>
+        </Card>
+        <Skeleton className="h-56 rounded-2xl" />
       </div>
     );
   }
 
+  if (months.length === 0) {
+    return (
+      <EmptyState
+        icon={CalendarRange}
+        title="No expenses to compare yet"
+        description="Once you log daily expenses across two or more months, you can compare them here."
+        action={
+          <Link href="/" className={cn(buttonVariants({ size: "default" }))}>
+            <Plus className="size-4" />
+            Log an expense
+          </Link>
+        }
+      />
+    );
+  }
+
   const selectClass =
-    "h-9 w-full rounded-lg border bg-card px-3 text-sm text-foreground";
+    "h-11 w-full rounded-xl border border-input bg-card px-3 text-sm font-medium text-foreground shadow-2xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/15";
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-muted-foreground">
-            {monthB?.label ?? "B"} vs {monthA?.label ?? "A"}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            onClick={() => {
-              setKeyA(keyB);
-              setKeyB(keyA);
-            }}
-            disabled={!keyA || !keyB}
-            aria-label="Swap months A and B"
-          >
-            <ArrowLeftRight />
-            Swap
-          </Button>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">
-              Month A (baseline)
-            </label>
-            <select
-              value={keyA}
-              onChange={(e) => setKeyA(e.target.value)}
-              className={selectClass}
+    <div className="space-y-5">
+      <Card>
+        <CardContent className="space-y-4 pt-5 sm:pt-6">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-muted-foreground sm:text-sm">
+                {monthB?.label ?? "B"} vs {monthA?.label ?? "A"}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setKeyA(keyB);
+                setKeyB(keyA);
+              }}
+              disabled={!keyA || !keyB}
+              aria-label="Swap months A and B"
+              className="shrink-0"
             >
-              {months.map((m) => (
-                <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              <ArrowLeftRight className="size-3.5" />
+              Swap
+            </Button>
           </div>
-          <div>
-            <label className="mb-1 block text-xs text-muted-foreground">
-              Month B (to compare)
-            </label>
-            <select
-              value={keyB}
-              onChange={(e) => setKeyB(e.target.value)}
-              className={selectClass}
-            >
-              {months.map((m) => (
-                <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
 
-      {months.length < 2 ? (
-        <Card>
-          <CardContent className="py-6">
-            <p className="text-sm text-muted-foreground">
-              Add expenses in at least two months to compare them.
-            </p>
-          </CardContent>
-        </Card>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="compare-month-a" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <span className="size-2.5 rounded-full" style={{ backgroundColor: COLOR_A }} />
+                Month A (baseline)
+              </label>
+              <select
+                id="compare-month-a"
+                value={keyA}
+                onChange={(e) => setKeyA(e.target.value)}
+                className={selectClass}
+              >
+                {keyA === "" && <option value="">Select month</option>}
+                {months.map((m) => (
+                  <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="compare-month-b" className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <span className="size-2.5 rounded-full" style={{ backgroundColor: COLOR_B }} />
+                Month B (to compare)
+              </label>
+              <select
+                id="compare-month-b"
+                value={keyB}
+                onChange={(e) => setKeyB(e.target.value)}
+                className={selectClass}
+              >
+                {keyB === "" && <option value="">Select month</option>}
+                {months.map((m) => (
+                  <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {months.length < 2 || !keyA || !keyB ? (
+        <EmptyState
+          icon={CalendarRange}
+          title="Need at least two months"
+          description="Add expenses in at least two months to compare them."
+          compact
+        />
       ) : (
         <>
-          {sumA && sumB && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Month overview</CardTitle>
-                <CardDescription>
-                  {monthB?.label} vs {monthA?.label}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <MetricRow
-                  label="Total spent"
-                  a={sumA.total}
-                  b={sumB.total}
-                  daysDiff={null}
-                />
-                <MetricRow
-                  label="Daily average"
-                  a={sumA.avg}
-                  b={sumB.avg}
-                  daysDiff={null}
-                />
-                <MetricRow
-                  label="Biggest day"
-                  a={sumA.biggest}
-                  b={sumB.biggest}
-                  daysDiff={null}
-                />
-                <MetricRow
-                  label="Days with expenses"
-                  a={sumA.days}
-                  b={sumB.days}
-                  daysDiff={sumB.days - sumA.days}
-                />
-              </CardContent>
-            </Card>
-          )}
+          <Card>
+            <CardHeader>
+              <CardTitle>Month overview</CardTitle>
+              <CardDescription className="flex items-center gap-2">
+                <span>{monthB?.label} vs {monthA?.label}</span>
+                {(loadingA || loadingB) && <Loader2 className="size-3.5 animate-spin text-primary" />}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {sumA && sumB ? (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                  <MetricRow
+                    label="Total spent"
+                    a={sumA.total}
+                    b={sumB.total}
+                    daysDiff={null}
+                  />
+                  <MetricRow
+                    label="Daily average"
+                    a={sumA.avg}
+                    b={sumB.avg}
+                    daysDiff={null}
+                  />
+                  <MetricRow
+                    label="Biggest day"
+                    a={sumA.biggest}
+                    b={sumB.biggest}
+                    daysDiff={null}
+                  />
+                  <MetricRow
+                    label="Days with expenses"
+                    a={sumA.days}
+                    b={sumB.days}
+                    daysDiff={sumB.days - sumA.days}
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <Skeleton key={i} className="h-24 rounded-2xl" />
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           {categoryData.length > 0 && (
             <Card>
               <CardHeader>
                 <CardTitle>By category</CardTitle>
-                <CardDescription>
-                  Comparing spending per category
-                </CardDescription>
+                <CardDescription>Comparing spending per category</CardDescription>
               </CardHeader>
               <CardContent>
-                <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={categoryData} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
-                    <XAxis
-                      dataKey="name"
-                      tickLine={false}
-                      axisLine={false}
-                      className="text-xs text-muted-foreground"
-                      interval="preserveStartEnd"
-                      tickFormatter={(name: string) =>
-                        name.length > 8 ? name.slice(0, 7) + "…" : name
-                      }
-                    />
-                    <YAxis
-                      tickFormatter={(n) => `€${Number(n).toFixed(0)}`}
-                      tickLine={false}
-                      axisLine={false}
-                      className="text-xs text-muted-foreground"
-                      width={50}
-                    />
-                    <Tooltip
-                      contentStyle={TOOLTIP_STYLE}
-                      labelStyle={{ color: "var(--muted-foreground)", fontWeight: 500 }}
-                      itemStyle={{ color: "var(--card-foreground)" }}
-                      formatter={(value, name) => [
-                        `€${Number(value).toFixed(2)}`,
-                        name === "a" ? monthA?.label ?? "A" : monthB?.label ?? "B",
-                      ]}
-                    />
-                    <Bar dataKey="a" name={monthA?.label ?? "A"} fill={COLOR_A} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                    <Bar dataKey="b" name={monthB?.label ?? "B"} fill={COLOR_B} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                  </BarChart>
-                </ResponsiveContainer>
-                <div className="mt-3 flex items-center gap-4 text-xs">
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <span className="size-2.5 rounded-full" style={{ backgroundColor: COLOR_A }} />
-                    {monthA?.label ?? "A"}
-                  </span>
-                  <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <span className="size-2.5 rounded-full" style={{ backgroundColor: COLOR_B }} />
-                    {monthB?.label ?? "B"}
-                  </span>
+                <div className="h-[240px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={categoryData} margin={{ top: 4, right: 4, bottom: 0, left: -8 }}>
+                      <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--border)" strokeOpacity={0.8} />
+                      <XAxis
+                        dataKey="name"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={axisTickStyle}
+                        interval="preserveStartEnd"
+                        tickMargin={8}
+                        tickFormatter={(name: string) =>
+                          name.length > 8 ? name.slice(0, 7) + "…" : name
+                        }
+                      />
+                      <YAxis
+                        tickFormatter={(n) => `€${Number(n).toFixed(0)}`}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={axisTickStyle}
+                        width={46}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "var(--muted)", opacity: 0.5, radius: 6 }}
+                        contentStyle={tooltipContentStyle}
+                        labelStyle={tooltipLabelStyle}
+                        itemStyle={tooltipItemStyle}
+                        formatter={(value, name) => [
+                          `€${Number(value).toFixed(2)}`,
+                          String(name),
+                        ]}
+                      />
+                      <Legend
+                        wrapperStyle={{ fontSize: 12, color: "var(--muted-foreground)", paddingTop: 8 }}
+                        formatter={(value) => (
+                          <span style={{ color: "var(--muted-foreground)" }}>{value}</span>
+                        )}
+                      />
+                      <Bar dataKey="a" name={monthA?.label ?? "A"} fill={COLOR_A} radius={[4, 4, 0, 0]} maxBarSize={22} />
+                      <Bar dataKey="b" name={monthB?.label ?? "B"} fill={COLOR_B} radius={[4, 4, 0, 0]} maxBarSize={22} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </CardContent>
             </Card>
@@ -326,31 +378,52 @@ export default function CompareTab() {
                   {monthB?.label} vs {monthA?.label}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-4">
                 {categoryData.map((c) => (
-                  <div key={c.name}>
-                    <div className="mb-1 flex items-center justify-between gap-2 text-sm">
-                      <span className="truncate text-muted-foreground">{c.name}</span>
-                      <div className="flex shrink-0 items-center gap-2.5">
-                        <span className="text-xs tabular-nums text-muted-foreground">
+                  <div key={c.name} className="rounded-2xl border border-border/60 bg-muted/15 p-3">
+                    <div className="mb-2.5 flex items-center justify-between gap-2 text-sm">
+                      <span className="truncate font-semibold">{c.name}</span>
+                      <Delta a={c.a} b={c.b} />
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-20 shrink-0 text-xs text-muted-foreground tabular-nums">
                           A €{c.a.toFixed(0)}
                         </span>
-                        <span className="text-sm font-semibold tabular-nums">B €{c.b.toFixed(0)}</span>
-                        <Delta a={c.a} b={c.b} />
+                        <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${catBarPct(c.a, categoryData)}%`, backgroundColor: COLOR_A }}
+                          />
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex h-2 w-full gap-1 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-l-full"
-                        style={{ width: `${catBarPct(c.a, categoryData)}%`, backgroundColor: COLOR_A }}
-                      />
-                      <div
-                        className="h-full rounded-r-full"
-                        style={{ width: `${catBarPct(c.b, categoryData)}%`, backgroundColor: COLOR_B }}
-                      />
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-20 shrink-0 text-xs font-semibold text-foreground tabular-nums">
+                          B €{c.b.toFixed(0)}
+                        </span>
+                        <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{ width: `${catBarPct(c.b, categoryData)}%`, backgroundColor: COLOR_B }}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {dataA && dataB && categoryData.length === 0 && (
+            <Card>
+              <CardContent className="pt-5">
+                <EmptyState
+                  icon={BarChart3}
+                  title="No category data"
+                  description="Neither month has category expenses recorded."
+                  compact
+                />
               </CardContent>
             </Card>
           )}
@@ -373,11 +446,9 @@ function MetricRow({
 }) {
   const fmt = (n: number) => (daysDiff !== null ? String(n) : `€${n.toFixed(2)}`);
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2">
-      <span className="text-sm text-muted-foreground">{label}</span>
-      <div className="flex items-center gap-3">
-        <span className="text-xs text-muted-foreground tabular-nums">A {fmt(a)}</span>
-        <span className="text-sm font-semibold tabular-nums">B {fmt(b)}</span>
+    <div className="rounded-2xl border border-border/70 bg-muted/20 p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground sm:text-sm">{label}</span>
         {daysDiff !== null ? (
           <span
             className={`text-xs font-semibold tabular-nums ${
@@ -389,6 +460,14 @@ function MetricRow({
         ) : (
           <Delta a={a} b={b} />
         )}
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs tabular-nums sm:text-sm">
+        <div className="truncate rounded-lg bg-muted/60 px-2.5 py-1.5 text-muted-foreground" title={`A ${fmt(a)}`}>
+          A {fmt(a)}
+        </div>
+        <div className="truncate rounded-lg bg-accent/70 px-2.5 py-1.5 font-semibold text-foreground" title={`B ${fmt(b)}`}>
+          B {fmt(b)}
+        </div>
       </div>
     </div>
   );

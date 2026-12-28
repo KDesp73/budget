@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Budget",
-  description: "Personal budgeting application",
+  description: "Personal budgeting and expense tracking",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -33,9 +33,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0f0f0f",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f3f7f4" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1310" },
+  ],
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
@@ -63,9 +67,21 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="flex min-h-full flex-col">
+      <body className="flex min-h-full flex-col bg-background text-foreground">
         {children}
-        <Toaster position="top-center" richColors />
+        <Toaster
+          position="top-center"
+          richColors
+          closeButton
+          offset={{ top: "20px" }}
+          mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 64px)" }}
+          toastOptions={{
+            style: {
+              borderRadius: "0.875rem",
+              fontFamily: "var(--font-sans)",
+            },
+          }}
+        />
         <ServiceWorkerRegister />
       </body>
     </html>

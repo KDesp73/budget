@@ -29,22 +29,32 @@ export default function PreviousComparison({
   const isDown = delta < 0;
   const Icon = isUp ? TrendingUp : isDown ? TrendingDown : Minus;
   const colorClass = isUp ? "text-destructive" : isDown ? "text-emerald-500" : "text-muted-foreground";
+  const badgeBg = isUp
+    ? "bg-destructive/10"
+    : isDown
+      ? "bg-emerald-500/12"
+      : "bg-muted";
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <Icon className={`size-5 ${colorClass}`} />
-        <span className={`text-xl font-bold ${colorClass}`}>
-          {isUp ? "+" : ""}{pctChange.toFixed(1)}%
-        </span>
+    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-muted/30 p-4">
+      <div>
+        <p className="text-xs font-medium text-muted-foreground">Compared to previous</p>
+        <div className={`mt-2 inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 ${badgeBg}`}>
+          <Icon className={`size-4 ${colorClass}`} />
+          <span className={`text-lg font-bold tnum ${colorClass}`}>
+            {isUp ? "+" : ""}{pctChange.toFixed(1)}%
+          </span>
+        </div>
       </div>
-      <div className="flex justify-between text-sm">
-        <span className="text-muted-foreground">This period</span>
-        <span className="font-semibold tabular-nums">€{currentTotal.toFixed(2)}</span>
-      </div>
-      <div className="flex justify-between text-sm">
-        <span className="text-muted-foreground">Previous</span>
-        <span className="font-semibold tabular-nums">€{previousTotal.toFixed(2)}</span>
+      <div className="space-y-2 text-sm">
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">This period</span>
+          <span className="text-xs font-semibold tnum">€{currentTotal.toFixed(2)}</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">Previous</span>
+          <span className="text-xs font-semibold text-muted-foreground tnum">€{previousTotal.toFixed(2)}</span>
+        </div>
       </div>
     </div>
   );
