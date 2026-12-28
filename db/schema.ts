@@ -10,6 +10,14 @@ CREATE TABLE IF NOT EXISTS expenses (
   amount REAL NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS paydays (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL UNIQUE,
+  salary REAL,
+  savings_put_aside REAL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 export async function setupDatabase(db: { execute: (sql: string) => Promise<unknown> }) {

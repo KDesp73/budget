@@ -28,6 +28,18 @@ async function main() {
     await db.execute("ALTER TABLE expenses ADD COLUMN date TEXT");
   } catch {}
 
+  await db.execute(`CREATE TABLE IF NOT EXISTS paydays (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL UNIQUE,
+    salary REAL,
+    savings_put_aside REAL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+
+  try {
+    await db.execute("ALTER TABLE paydays ADD COLUMN savings_put_aside REAL");
+  } catch {}
+
   console.log("Database setup complete");
 }
 

@@ -3,7 +3,8 @@
 import { db } from "@/db/index";
 import { verifySession } from "@/lib/dal";
 import { revalidatePath } from "next/cache";
-import { getBudgetDateRange, getPeriodLabel } from "@/lib/budget";
+import { addDaysISO, diffDaysISO } from "@/lib/budget";
+import { todayInputDate } from "@/lib/format";
 
 const REVALIDATE_PATHS = ["/", "/dashboard", "/settings", "/history"];
 
@@ -51,7 +52,7 @@ export async function getExpenses(type?: "monthly" | "daily" | "variable_monthly
 export async function getTodaysExpenses(): Promise<Expense[]> {
   await verifySession();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInputDate();
 
   const result = await db.execute(
     "SELECT id, name, amount, type, date, created_at FROM expenses WHERE type = 'daily' AND date = ? ORDER BY created_at DESC",
@@ -70,9 +71,12 @@ export type DailyTotal = {
 
 export async function getExpensesByDateRange(
   startDate: string,
-  endDate: string
+  endDate: string | null
 ): Promise<DailyTotal[]> {
   await verifySession();
+
+  const effectiveEnd = endDate ?? todayInputDate();
+  if (effectiveEnd < startDate) return [];
 
   const result = await db.execute(
     `SELECT id, name, amount, type, date, created_at
@@ -81,7 +85,7 @@ export async function getExpensesByDateRange(
        AND date >= ?
        AND date <= ?
      ORDER BY date ASC, created_at ASC`,
-    [startDate, endDate]
+    [startDate, effectiveEnd]
   );
 
   const expenses = result.rows.map((r) =>
@@ -95,19 +99,15 @@ export async function getExpensesByDateRange(
     map.get(d)!.push(e);
   }
 
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  const diffDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+  const diffDays = diffDaysISO(startDate, effectiveEnd);
   const dailyTotals: DailyTotal[] = [];
 
-  for (let offset = 0; offset < diffDays; offset++) {
-    const d = new Date(start);
-    d.setDate(d.getDate() + offset);
-    const dateStr = d.toISOString().slice(0, 10);
+  for (let offset = 0; offset <= diffDays; offset++) {
+    const dateStr = addDaysISO(startDate, offset);
     const dayExpenses = map.get(dateStr) ?? [];
     dailyTotals.push({
       date: dateStr,
-      day: d.getDate(),
+      day: Number(dateStr.slice(8, 10)),
       total: dayExpenses.reduce((s, e) => s + e.amount, 0),
       expenses: dayExpenses,
     });
@@ -279,68 +279,9 @@ export type PeriodSummary = {
   year: number;
   month: number;
   label: string;
+  fullLabel?: string;
   total: number;
 };
-
-export async function getPreviousPeriodData(paydayDay: number, year: number, month: number): Promise<DailyTotal[]> {
-  await verifySession();
-
-  let prevYear: number, prevMonth: number;
-  if (month === 1) {
-    prevYear = year - 1;
-    prevMonth = 12;
-  } else {
-    prevYear = year;
-    prevMonth = month - 1;
-  }
-
-  const { startDate, endDate } = getBudgetDateRange(paydayDay, prevYear, prevMonth);
-  return getExpensesByDateRange(startDate, endDate);
-}
-
-export async function getMultiPeriodTotals(paydayDay: number, year: number, month: number, count: number = 6): Promise<PeriodSummary[]> {
-  await verifySession();
-
-  const periods: { year: number; month: number }[] = [];
-  let curYear = year;
-  let curMonth = month;
-
-  for (let i = 0; i < count; i++) {
-    periods.push({ year: curYear, month: curMonth });
-    if (curMonth === 1) { curYear--; curMonth = 12; } else { curMonth--; }
-  }
-
-  const ranges = periods.map(p => getBudgetDateRange(paydayDay, p.year, p.month));
-  const overallStart = ranges[ranges.length - 1].startDate;
-  const overallEnd = ranges[0].endDate;
-
-  const result = await db.execute(
-    `SELECT id, name, amount, type, date, created_at
-     FROM expenses
-     WHERE type = 'daily'
-       AND date >= ?
-       AND date <= ?
-     ORDER BY date ASC`,
-    [overallStart, overallEnd]
-  );
-
-  const expenses = result.rows.map(r => toPlain(r as Record<string, unknown>));
-
-  const trendData = periods.map(p => {
-    const range = getBudgetDateRange(paydayDay, p.year, p.month);
-    const total = expenses
-      .filter(e => e.date && e.date >= range.startDate && e.date <= range.endDate)
-      .reduce((s, e) => s + e.amount, 0);
-    return {
-      year: p.year,
-      month: p.month,
-      label: getPeriodLabel(paydayDay, p.year, p.month),
-      total,
-    };
-  });
-
-  return trendData.reverse();
-}
 
 export async function getCategories(): Promise<string[]> {
   await verifySession();
@@ -367,7 +308,7 @@ export async function getRecentExpenses(limit: number = 10): Promise<Expense[]> 
   return result.rows.map(r => toPlain(r as Record<string, unknown>));
 }
 
-export async function updateExpense(id: number, data: { name?: string; amount?: number }) {
+export async function updateExpense(id: number, data: { name?: string; amount?: number; date?: string }) {
   await verifySession();
 
   const sets: string[] = [];
@@ -380,6 +321,10 @@ export async function updateExpense(id: number, data: { name?: string; amount?: 
   if (data.amount !== undefined) {
     sets.push("amount = ?");
     params.push(data.amount);
+  }
+  if (data.date) {
+    sets.push("date = ?");
+    params.push(data.date);
   }
 
   if (sets.length === 0) return;

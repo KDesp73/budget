@@ -1,34 +1,27 @@
 import { verifySession } from "@/lib/dal";
-import { getExpensesByDateRange, getExpenses, getPreviousPeriodData, getMultiPeriodTotals, getRecentExpenses, getCategories } from "@/app/actions/expenses";
+import { getExpenses, getRecentExpenses, getCategories } from "@/app/actions/expenses";
 import { getSettings } from "@/app/actions/settings";
-import { getCurrentBudgetPeriod, getBudgetDateRange } from "@/lib/budget";
+import { loadPeriodDashboardData } from "@/lib/dashboard-period";
 import DashboardClient from "./dashboard-client";
+
+export const dynamic = "force-dynamic";
 
 export default async function Dashboard() {
   await verifySession();
 
   const settings = await getSettings();
-  const period = getCurrentBudgetPeriod(settings.paydayDay);
-  const { startDate, endDate } = getBudgetDateRange(settings.paydayDay, period.year, period.month);
-
-  const [data, monthlyExpenses, previousData, trendData, recentExpenses, categories] = await Promise.all([
-    getExpensesByDateRange(startDate, endDate),
+  const [bundle, monthlyExpenses, recentExpenses, categories] = await Promise.all([
+    loadPeriodDashboardData(null),
     getExpenses("monthly"),
-    getPreviousPeriodData(settings.paydayDay, period.year, period.month),
-    getMultiPeriodTotals(settings.paydayDay, period.year, period.month, 6),
     getRecentExpenses(10),
     getCategories(),
   ]);
 
   return (
     <DashboardClient
-      initialYear={period.year}
-      initialMonth={period.month}
-      initialData={data}
+      initialBundle={bundle}
       initialSettings={settings}
       initialMonthly={monthlyExpenses}
-      initialPreviousData={previousData}
-      initialTrendData={trendData}
       initialRecentExpenses={recentExpenses}
       initialCategories={categories}
     />
