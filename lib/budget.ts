@@ -50,11 +50,18 @@ function formatShort(iso: string, includeYear = false): string {
   });
 }
 
+export type SavingsEntry = {
+  id: number;
+  amount: number;
+  createdAt: string;
+};
+
 export type Payday = {
   id: number;
   date: string; // YYYY-MM-DD payday date
   salary: number | null; // salary snapshot for the period starting on this date (null = follow default)
-  savingsPutAside?: number | null; // amount actually put aside for this period (null = not put aside)
+  savingsPutAside?: number | null; // total amount actually put aside for this period (null = not put aside)
+  savingsEntries?: SavingsEntry[]; // individual savings entries for this period
 };
 
 export type BudgetPeriod = {
@@ -68,7 +75,8 @@ export type BudgetPeriod = {
   days: number | null; // scheduled days when next payday is known (null for open-ended latest period)
   salary: number; // resolved salary for this period
   hasCustomSalary: boolean; // true when this period has its own salary snapshot/override
-  savingsPutAside: number | null; // savings put aside for this period (null = not deducted from budget)
+  savingsPutAside: number | null; // total savings put aside for this period (null = not deducted from budget)
+  savingsEntries: SavingsEntry[]; // individual savings entries for this period
   shortLabel: string; // e.g. "Nov 28 – Dec 27" or "Dec 28 – today"
   label: string; // e.g. "Nov 28, 2026 – Dec 27, 2026" or "Dec 28, 2026 – ongoing"
 };
@@ -121,10 +129,13 @@ export function buildBudgetPeriods(
       days,
       salary: p.salary !== null && p.salary !== undefined ? Number(p.salary) : defaultSalary,
       hasCustomSalary: p.salary !== null && p.salary !== undefined,
+      savingsEntries: p.savingsEntries ?? [],
       savingsPutAside:
-        p.savingsPutAside !== null && p.savingsPutAside !== undefined
-          ? Number(p.savingsPutAside)
-          : null,
+        p.savingsEntries && p.savingsEntries.length > 0
+          ? p.savingsEntries.reduce((sum, entry) => sum + Number(entry.amount), 0)
+          : p.savingsPutAside !== null && p.savingsPutAside !== undefined
+            ? Number(p.savingsPutAside)
+            : null,
       shortLabel: isOpen ? `${shortStart} – today` : `${shortStart} – ${shortEnd}`,
       label: isOpen
         ? `${formatShort(p.date, true)} – today`

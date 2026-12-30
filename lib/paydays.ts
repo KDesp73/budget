@@ -42,6 +42,23 @@ async function initializePaydays(): Promise<void> {
     // Column already exists.
   }
 
+  await db.execute(`CREATE TABLE IF NOT EXISTS savings_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    payday_id INTEGER NOT NULL,
+    amount REAL NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_savings_entries_payday_id ON savings_entries (payday_id)"
+  );
+
+  // Migrate legacy single-value savings into the entries table once.
+  await db.execute(`INSERT INTO savings_entries (payday_id, amount)
+    SELECT id, savings_put_aside FROM paydays
+    WHERE savings_put_aside IS NOT NULL AND savings_put_aside > 0
+      AND id NOT IN (SELECT DISTINCT payday_id FROM savings_entries)`);
+  await db.execute("UPDATE paydays SET savings_put_aside = NULL WHERE savings_put_aside IS NOT NULL");
+
   const flagRes = await db.execute(
     "SELECT value FROM settings WHERE key = 'paydays_seeded'"
   );
@@ -116,16 +133,39 @@ async function initializePaydays(): Promise<void> {
 
 export async function getPaydayRows(): Promise<Payday[]> {
   await ensurePaydaysReady();
-  const res = await db.execute("SELECT id, date, salary, savings_put_aside FROM paydays ORDER BY date ASC");
-  return res.rows.map((r) => ({
-    id: Number(r.id),
-    date: String(r.date),
-    salary: r.salary === null || r.salary === undefined ? null : Number(r.salary),
-    savingsPutAside:
-      r.savings_put_aside === null || r.savings_put_aside === undefined
-        ? null
-        : Number(r.savings_put_aside),
-  }));
+  const [res, entriesRes] = await Promise.all([
+    db.execute("SELECT id, date, salary FROM paydays ORDER BY date ASC"),
+    db.execute(
+      "SELECT id, payday_id, amount, created_at FROM savings_entries ORDER BY created_at ASC, id ASC"
+    ),
+  ]);
+
+  const entriesByPayday = new Map<number, { id: number; amount: number; createdAt: string }[]>();
+  for (const row of entriesRes.rows) {
+    const paydayId = Number(row.payday_id);
+    const list = entriesByPayday.get(paydayId) ?? [];
+    list.push({
+      id: Number(row.id),
+      amount: Number(row.amount),
+      createdAt: String(row.created_at),
+    });
+    entriesByPayday.set(paydayId, list);
+  }
+
+  return res.rows.map((r) => {
+    const id = Number(r.id);
+    const entries = entriesByPayday.get(id) ?? [];
+    return {
+      id,
+      date: String(r.date),
+      salary: r.salary === null || r.salary === undefined ? null : Number(r.salary),
+      savingsEntries: entries,
+      savingsPutAside:
+        entries.length > 0
+          ? entries.reduce((sum, entry) => sum + entry.amount, 0)
+          : null,
+    };
+  });
 }
 
 export async function getDefaultSalary(): Promise<number> {

@@ -129,9 +129,19 @@ export async function deletePayday(id: number): Promise<{ ok: boolean; error?: s
   return { ok: true };
 }
 
-export async function setPeriodSavingsPutAside(
+function validateSavingsAmount(amount: number): { value?: number; error?: string } {
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    return { error: "Enter an amount greater than 0." };
+  }
+  if (amount > 100_000_000) {
+    return { error: "Enter a smaller amount." };
+  }
+  return { value: Math.round(amount * 100) / 100 };
+}
+
+export async function addPeriodSavings(
   paydayId: number,
-  amount: number | null
+  amount: number
 ): Promise<{ ok: boolean; error?: string; periodKey?: string }> {
   await verifySession();
   await ensurePaydaysReady();
@@ -143,18 +153,54 @@ export async function setPeriodSavingsPutAside(
   const existing = await db.execute("SELECT id, date FROM paydays WHERE id = ?", [paydayId]);
   if (existing.rows.length === 0) return { ok: false, error: "Payday not found." };
 
-  let value: number | null = null;
-  if (amount !== null) {
-    if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
-      return { ok: false, error: "Enter an amount greater than 0." };
-    }
-    if (amount > 100_000_000) {
-      return { ok: false, error: "Enter a smaller amount." };
-    }
-    value = Math.round(amount * 100) / 100;
+  const { value, error } = validateSavingsAmount(amount);
+  if (error || value === undefined) return { ok: false, error: error ?? "Invalid amount." };
+
+  await db.execute("INSERT INTO savings_entries (payday_id, amount) VALUES (?, ?)", [
+    paydayId,
+    value,
+  ]);
+  revalidateAll();
+  return { ok: true, periodKey: String(existing.rows[0].date) };
+}
+
+export async function deletePeriodSavings(
+  entryId: number
+): Promise<{ ok: boolean; error?: string; periodKey?: string }> {
+  await verifySession();
+  await ensurePaydaysReady();
+
+  if (!Number.isInteger(entryId) || entryId <= 0) {
+    return { ok: false, error: "Invalid savings entry." };
   }
 
-  await db.execute("UPDATE paydays SET savings_put_aside = ? WHERE id = ?", [value, paydayId]);
+  const existing = await db.execute(
+    `SELECT e.id, p.date FROM savings_entries e
+     JOIN paydays p ON p.id = e.payday_id
+     WHERE e.id = ?`,
+    [entryId]
+  );
+  if (existing.rows.length === 0) return { ok: false, error: "Savings entry not found." };
+
+  await db.execute("DELETE FROM savings_entries WHERE id = ?", [entryId]);
+  revalidateAll();
+  return { ok: true, periodKey: String(existing.rows[0].date) };
+}
+
+export async function clearPeriodSavings(
+  paydayId: number
+): Promise<{ ok: boolean; error?: string; periodKey?: string }> {
+  await verifySession();
+  await ensurePaydaysReady();
+
+  if (!Number.isInteger(paydayId) || paydayId <= 0) {
+    return { ok: false, error: "Invalid period." };
+  }
+
+  const existing = await db.execute("SELECT id, date FROM paydays WHERE id = ?", [paydayId]);
+  if (existing.rows.length === 0) return { ok: false, error: "Payday not found." };
+
+  await db.execute("DELETE FROM savings_entries WHERE payday_id = ?", [paydayId]);
   revalidateAll();
   return { ok: true, periodKey: String(existing.rows[0].date) };
 }

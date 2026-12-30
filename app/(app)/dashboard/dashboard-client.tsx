@@ -3,7 +3,12 @@
 import { useState, useCallback, useRef, useTransition } from "react";
 import { exportDateRangeCSV, getRecentExpenses, type Expense } from "@/app/actions/expenses";
 import { getSettings, type Settings } from "@/app/actions/settings";
-import { getPeriodDashboardData, setPeriodSavingsPutAside } from "@/app/actions/paydays";
+import {
+  addPeriodSavings,
+  clearPeriodSavings,
+  deletePeriodSavings,
+  getPeriodDashboardData,
+} from "@/app/actions/paydays";
 import {
   Card,
   CardHeader,
@@ -36,6 +41,7 @@ import {
   Banknote,
   CalendarClock,
   Pencil,
+  Trash2,
 } from "lucide-react";
 import SpendingChart from "./spending-chart";
 import CategoryPie from "./category-pie";
@@ -146,6 +152,7 @@ export default function DashboardClient({
   const totalThisPeriod = data.reduce((sum, d) => sum + d.total, 0);
   const savingsTarget = (periodSalary * settings.savingsPercentage) / 100;
   const savingsPutAside = period?.savingsPutAside ?? null;
+  const savingsEntries = period?.savingsEntries ?? [];
   const isSavingsPutAside = savingsPutAside !== null;
   const spendableBudget = periodSalary - (savingsPutAside ?? 0);
   const remaining = spendableBudget - totalThisPeriod;
@@ -197,8 +204,8 @@ export default function DashboardClient({
   const openSavingsModal = () => {
     if (!period) return;
     setSavingsInput(
-      savingsPutAside !== null
-        ? String(savingsPutAside)
+      savingsEntries.length > 0
+        ? ""
         : savingsTarget > 0
           ? savingsTarget.toFixed(2)
           : ""
@@ -207,26 +214,65 @@ export default function DashboardClient({
     setSavingsModalOpen(true);
   };
 
-  const saveSavingsPutAside = async (amount: number | null) => {
+  const refreshPeriodAfterSavings = (periodKey: string) => {
+    loadPeriod(periodKey);
+    router.refresh();
+  };
+
+  const addSavingsEntry = async (amount: number) => {
     if (!period || savingsBusy) return;
     setSavingsBusy(true);
     setSavingsError(null);
     try {
-      const res = await setPeriodSavingsPutAside(period.paydayId, amount);
+      const res = await addPeriodSavings(period.paydayId, amount);
       if (!res.ok) {
         setSavingsError(res.error ?? "Could not save the savings amount.");
         return;
       }
-      toast.success(
-        amount === null
-          ? "Savings marked as not put aside"
-          : `€${amount.toFixed(2)} put aside and removed from budget`
-      );
-      setSavingsModalOpen(false);
-      loadPeriod(period.key);
-      router.refresh();
+      toast.success(`€${amount.toFixed(2)} put aside and removed from budget`);
+      setSavingsInput("");
+      refreshPeriodAfterSavings(period.key);
     } catch {
       setSavingsError("Could not save. Please try again.");
+    } finally {
+      setSavingsBusy(false);
+    }
+  };
+
+  const removeSavingsEntry = async (entryId: number) => {
+    if (!period || savingsBusy) return;
+    setSavingsBusy(true);
+    setSavingsError(null);
+    try {
+      const res = await deletePeriodSavings(entryId);
+      if (!res.ok) {
+        setSavingsError(res.error ?? "Could not remove the savings entry.");
+        return;
+      }
+      toast.success("Savings entry removed");
+      refreshPeriodAfterSavings(period.key);
+    } catch {
+      setSavingsError("Could not remove. Please try again.");
+    } finally {
+      setSavingsBusy(false);
+    }
+  };
+
+  const clearAllSavings = async () => {
+    if (!period || savingsBusy) return;
+    setSavingsBusy(true);
+    setSavingsError(null);
+    try {
+      const res = await clearPeriodSavings(period.paydayId);
+      if (!res.ok) {
+        setSavingsError(res.error ?? "Could not clear the savings amounts.");
+        return;
+      }
+      toast.success("Savings marked as not put aside");
+      setSavingsModalOpen(false);
+      refreshPeriodAfterSavings(period.key);
+    } catch {
+      setSavingsError("Could not clear. Please try again.");
     } finally {
       setSavingsBusy(false);
     }
@@ -239,7 +285,7 @@ export default function DashboardClient({
       setSavingsError("Enter an amount greater than 0.");
       return;
     }
-    saveSavingsPutAside(val);
+    addSavingsEntry(val);
   };
 
   const savingsModal = (
@@ -259,27 +305,54 @@ export default function DashboardClient({
         {isSavingsPutAside && (
           <div className="flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200">
             <CircleCheck className="size-4 shrink-0" />
-            <span>Currently put aside: €{putAsideAmountLabel(savingsPutAside)} (deducted from budget)</span>
+            <span>Total put aside: €{putAsideAmountLabel(savingsPutAside)} (deducted from budget)</span>
           </div>
+        )}
+
+        {savingsEntries.length > 0 && (
+          <ul className="space-y-2">
+            {savingsEntries.map((entry) => (
+              <li
+                key={entry.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2"
+              >
+                <span className="text-sm font-semibold tnum">€{entry.amount.toFixed(2)}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => removeSavingsEntry(entry.id)}
+                  disabled={savingsBusy}
+                  aria-label={`Remove savings entry of €${entry.amount.toFixed(2)}`}
+                  title="Remove this entry"
+                  className="size-8 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
 
         {savingsTarget > 0 && (
           <Button
             type="button"
-            onClick={() => saveSavingsPutAside(savingsTarget)}
+            onClick={() => addSavingsEntry(savingsTarget)}
             disabled={savingsBusy}
-            variant={isSavingsPutAside && Math.abs((savingsPutAside ?? 0) - savingsTarget) < 0.005 ? "outline" : "default"}
+            variant="outline"
             className="h-11 w-full"
           >
             {savingsBusy ? <Loader2 className="size-4 animate-spin" /> : <PiggyBank className="size-4" />}
-            Put aside planned €{savingsTarget.toFixed(2)}
+            Add planned €{savingsTarget.toFixed(2)}
           </Button>
         )}
 
         <form onSubmit={handleSavingsSubmit} className="space-y-3">
           <div className="space-y-1.5">
             <label htmlFor="savings-put-aside-input" className="text-xs font-medium text-muted-foreground">
-              Or specify the amount you put aside (€)
+              {savingsEntries.length > 0
+                ? "Add another savings amount (€)"
+                : "Or specify the amount you put aside (€)"}
             </label>
             <Input
               id="savings-put-aside-input"
@@ -314,7 +387,7 @@ export default function DashboardClient({
                 disabled={savingsBusy}
                 className="h-10 flex-1"
               >
-                Cancel
+                Close
               </Button>
               <Button
                 type="submit"
@@ -322,14 +395,14 @@ export default function DashboardClient({
                 className="h-10 flex-1"
               >
                 {savingsBusy && <Loader2 className="size-4 animate-spin" />}
-                {isSavingsPutAside ? "Save amount" : "Put aside amount"}
+                Add savings amount
               </Button>
             </div>
             {isSavingsPutAside && (
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => saveSavingsPutAside(null)}
+                onClick={clearAllSavings}
                 disabled={savingsBusy}
                 className="h-10 w-full text-muted-foreground hover:text-destructive"
               >
@@ -491,7 +564,7 @@ export default function DashboardClient({
             onClick={openSavingsModal}
             ariaLabel={
               isSavingsPutAside
-                ? `Savings put aside: €${(savingsPutAside as number).toFixed(2)}. Edit or undo.`
+                ? `Savings put aside: €${(savingsPutAside as number).toFixed(2)}. Add, edit or undo.`
                 : `Put aside savings (planned €${savingsTarget.toFixed(2)})`
             }
           >
