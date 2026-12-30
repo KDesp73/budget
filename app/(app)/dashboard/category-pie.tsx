@@ -11,43 +11,64 @@ import {
 import { PieChart as PieChartIcon } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import EmptyState from "@/components/empty-state";
+import { useCategories } from "@/components/categories-provider";
 import { tooltipContentStyle, tooltipItemStyle, CHART_COLORS } from "./chart-tooltip";
 import type { DailyTotal } from "@/app/actions/expenses";
 
 const OTHER_COLOR = "var(--muted-foreground)";
 
+type Slice = {
+  name: string;
+  amount: number;
+  color: string;
+};
+
 export default function CategoryPie({
   data,
-  categories,
 }: {
   data: DailyTotal[];
-  categories: string[];
 }) {
-  const categorySet = useMemo(() => new Set(categories), [categories]);
+  const { resolve } = useCategories();
 
-  const slices = useMemo(() => {
-    const totals = new Map<string, number>();
+  const slices = useMemo<Slice[]>(() => {
+    const totals = new Map<string, { label: string; amount: number; color?: string }>();
 
     for (const day of data) {
       for (const e of day.expenses) {
-        totals.set(e.name, (totals.get(e.name) ?? 0) + e.amount);
+        if (e.amount <= 0) continue;
+        const resolved = resolve(e.name);
+        const existing = totals.get(resolved.label);
+        if (existing) {
+          existing.amount += e.amount;
+        } else {
+          totals.set(resolved.label, {
+            label: resolved.label,
+            amount: e.amount,
+            color: resolved.matched ? resolved.colorHex : undefined,
+          });
+        }
       }
     }
 
-    const entries = Array.from(totals.entries()).filter(([, amount]) => amount > 0);
+    const entries = Array.from(totals.values())
+      .filter((entry) => entry.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
 
-    const other = entries
-      .filter(([name]) => !categorySet.has(name))
-      .reduce((sum, [, amount]) => sum + amount, 0);
+    const top = entries.slice(0, 6);
+    const rest = entries.slice(6);
+    const result: Slice[] = top.map((entry, i) => ({
+      name: entry.label,
+      amount: entry.amount,
+      color: entry.color ?? CHART_COLORS[i % CHART_COLORS.length],
+    }));
 
-    const result = entries
-      .filter(([name]) => categorySet.has(name))
-      .map(([name, amount]) => ({ name, amount }));
+    const otherAmount = rest.reduce((sum, entry) => sum + entry.amount, 0);
+    if (otherAmount > 0) {
+      result.push({ name: "Other", amount: otherAmount, color: OTHER_COLOR });
+    }
 
-    if (other > 0) result.push({ name: "Other", amount: other });
-
-    return result.sort((a, b) => b.amount - a.amount);
-  }, [data, categorySet]);
+    return result;
+  }, [data, resolve]);
 
   const total = slices.reduce((s, c) => s + c.amount, 0);
 
@@ -83,11 +104,8 @@ export default function CategoryPie({
                     cornerRadius={5}
                     strokeWidth={0}
                   >
-                    {slices.map((entry, i) => (
-                      <Cell
-                        key={entry.name}
-                        fill={entry.name === "Other" ? OTHER_COLOR : CHART_COLORS[i % CHART_COLORS.length]}
-                      />
+                    {slices.map((entry) => (
+                      <Cell key={entry.name} fill={entry.color} />
                     ))}
                   </Pie>
                   <Tooltip
@@ -104,17 +122,14 @@ export default function CategoryPie({
             </div>
 
             <div className="mt-4 max-h-56 space-y-2 overflow-y-auto pr-0.5">
-              {slices.map((cat, i) => {
+              {slices.map((cat) => {
                 const pct = total > 0 ? Math.round((cat.amount / total) * 100) : 0;
                 return (
                   <div key={cat.name} className="flex items-center justify-between gap-2 text-sm">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
                         className="size-2.5 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor:
-                            cat.name === "Other" ? OTHER_COLOR : CHART_COLORS[i % CHART_COLORS.length],
-                        }}
+                        style={{ backgroundColor: cat.color }}
                       />
                       <span className="truncate text-muted-foreground">{cat.name}</span>
                     </div>

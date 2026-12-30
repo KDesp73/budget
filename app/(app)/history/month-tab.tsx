@@ -33,13 +33,14 @@ import ExpenseList from "./expense-list";
 import EmptyState from "@/components/empty-state";
 import StatCard from "@/components/stat-card";
 import { tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle, axisTickStyle } from "../dashboard/chart-tooltip";
-import { getCategoryMeta } from "@/lib/format";
+import { useCategories } from "@/components/categories-provider";
 import { cn } from "@/lib/utils";
 import type { DailyTotal, Expense, MonthSummary } from "@/app/actions/expenses";
 
 const EMPTY_DATA: DailyTotal[] = [];
 
 export default function MonthTab() {
+  const { resolve } = useCategories();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -121,13 +122,14 @@ export default function MonthTab() {
     const totals = new Map<string, number>();
     for (const d of data) {
       for (const e of d.expenses) {
-        totals.set(e.name, (totals.get(e.name) ?? 0) + e.amount);
+        const { label } = resolve(e.name);
+        totals.set(label, (totals.get(label) ?? 0) + e.amount);
       }
     }
     return Array.from(totals.entries())
       .filter(([, amount]) => amount > 0)
       .sort((a, b) => b[1] - a[1]);
-  }, [data]);
+  }, [data, resolve]);
   const maxCategory = categories[0]?.[1] ?? 0;
 
   const chartData = useMemo(
@@ -270,7 +272,7 @@ export default function MonthTab() {
             </CardHeader>
             <CardContent className="space-y-3.5">
               {categories.map(([name, amount]) => {
-                const { Icon, tint } = getCategoryMeta(name);
+                const { Icon, tint } = resolve(name);
                 return (
                   <div key={name}>
                     <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">

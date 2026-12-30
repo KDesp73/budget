@@ -56,6 +56,7 @@ import { PaydayModal, type PaydayModalState } from "../payday-components";
 import type { PeriodDashboardData } from "@/lib/dashboard-period";
 import { diffDaysISO } from "@/lib/budget";
 import { formatLocalDate, todayInputDate } from "@/lib/format";
+import { useCategories } from "@/components/categories-provider";
 import { cn } from "@/lib/utils";
 
 export default function DashboardClient({
@@ -63,20 +64,18 @@ export default function DashboardClient({
   initialSettings,
   initialMonthly,
   initialRecentExpenses,
-  initialCategories,
 }: {
   initialBundle: PeriodDashboardData;
   initialSettings: Settings;
   initialMonthly: Expense[];
   initialRecentExpenses: Expense[];
-  initialCategories: string[];
 }) {
   const router = useRouter();
+  const { resolve } = useCategories();
   const [bundle, setBundle] = useState<PeriodDashboardData>(initialBundle);
   const [recentExpenses, setRecentExpenses] = useState(initialRecentExpenses);
   const [settings, setSettings] = useState(initialSettings);
   const [monthlyExpenses] = useState(initialMonthly);
-  const [categories] = useState(initialCategories);
   const [isPending, startTransition] = useTransition();
   const [exporting, setExporting] = useState(false);
   const [modal, setModal] = useState<PaydayModalState>(null);
@@ -160,14 +159,24 @@ export default function DashboardClient({
   const dailyAvg = totalThisPeriod / currentDayOffset;
   const projectedTotal = period && !period.isOpen ? totalThisPeriod : dailyAvg * daysInPeriod;
 
+  // A category budget can be keyed by a customized category name or by a raw
+  // expense name (legacy budgets like "Gas"); count either match without double-counting.
+  const spentByLabel = new Map<string, number>();
+  for (const d of data) {
+    for (const e of d.expenses) {
+      const resolved = resolve(e.name);
+      const labels = new Set<string>([e.name.toLowerCase()]);
+      if (resolved.matched) labels.add(resolved.label.toLowerCase());
+      for (const label of labels) {
+        spentByLabel.set(label, (spentByLabel.get(label) ?? 0) + e.amount);
+      }
+    }
+  }
   const categoryBudgetTotals = Object.fromEntries(
-    Object.keys(settings.categoryBudgets).map((cat) => {
-      const spent = data.reduce(
-        (s, d) => s + d.expenses.filter((e) => e.name === cat).reduce((a, e) => a + e.amount, 0),
-        0
-      );
-      return [cat, spent];
-    })
+    Object.keys(settings.categoryBudgets).map((cat) => [
+      cat,
+      spentByLabel.get(cat.toLowerCase()) ?? 0,
+    ])
   );
 
   const isOverCategoryBudget = Object.entries(settings.categoryBudgets).some(
@@ -682,7 +691,7 @@ export default function DashboardClient({
             <SpendingChart data={data} dailyGoal={settings.dailyGoal} />
           </div>
           <div>
-            <CategoryPie data={data} categories={categories} />
+            <CategoryPie data={data} />
           </div>
         </div>
 
@@ -732,10 +741,17 @@ export default function DashboardClient({
                 const pct = budget > 0 ? Math.min((spent / budget) * 100, 100) : 0;
                 const raw = budget > 0 ? (spent / budget) * 100 : 0;
                 const over = spent > budget;
+                const meta = resolve(cat);
+                const CatIcon = meta.Icon;
                 return (
                   <div key={cat}>
                     <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
-                      <span className="truncate font-medium">{cat}</span>
+                      <span className="flex min-w-0 items-center gap-2 font-medium">
+                        <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-lg", meta.tint)}>
+                          <CatIcon className="size-3.5" />
+                        </span>
+                        <span className="truncate">{cat}</span>
+                      </span>
                       <span className={over ? "shrink-0 font-semibold text-destructive tnum" : "shrink-0 text-muted-foreground tnum"}>
                         €{spent.toFixed(2)} <span className="text-xs font-normal">/ €{budget.toFixed(0)}</span>
                       </span>

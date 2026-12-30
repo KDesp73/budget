@@ -4,7 +4,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter, 
 import Link from "next/link";
 import { ArrowRight, ReceiptText } from "lucide-react";
 import EmptyState from "@/components/empty-state";
-import { formatLocalDate, getCategoryMeta } from "@/lib/format";
+import { formatLocalDate } from "@/lib/format";
+import { useCategories } from "@/components/categories-provider";
 import { cn } from "@/lib/utils";
 import type { Expense } from "@/app/actions/expenses";
 
@@ -13,6 +14,7 @@ export default function RecentTransactions({
 }: {
   expenses: Expense[];
 }) {
+  const { resolve } = useCategories();
   return (
     <Card className="flex h-full flex-col">
       <CardHeader className="pb-1">
@@ -40,7 +42,7 @@ export default function RecentTransactions({
         ) : (
           <ul className="divide-y divide-border/60">
             {expenses.map((e) => {
-              const { Icon, tint } = getCategoryMeta(e.name);
+              const { Icon, tint, label, matched } = resolve(e.name);
               return (
                 <li key={e.id} className="flex items-center gap-3 py-2.5 first:pt-1 last:pb-0">
                   <div className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl", tint)}>
@@ -48,9 +50,12 @@ export default function RecentTransactions({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{e.name}</p>
-                    {e.date && (
-                      <p className="text-xs text-muted-foreground">
-                        {formatLocalDate(e.date, { weekday: "short", month: "short", day: "numeric" })}
+                    {(e.date || matched) && (
+                      <p className="truncate text-xs text-muted-foreground">
+                        {e.date
+                          ? formatLocalDate(e.date, { weekday: "short", month: "short", day: "numeric" })
+                          : label}
+                        {e.date && matched && label !== e.name ? ` · ${label}` : ""}
                       </p>
                     )}
                   </div>

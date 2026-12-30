@@ -20,6 +20,7 @@ import {
 import { Search, Loader2, RotateCcw, SlidersHorizontal, ReceiptText } from "lucide-react";
 import ExpenseList from "./expense-list";
 import EmptyState from "@/components/empty-state";
+import { useCategories } from "@/components/categories-provider";
 import { cn } from "@/lib/utils";
 import type { Expense } from "@/app/actions/expenses";
 
@@ -73,6 +74,7 @@ function getDatesForPreset(preset: DatePreset): { start: string; end: string } |
 type ExpenseType = "all" | "daily" | "monthly" | "variable_monthly";
 
 export default function SearchTab() {
+  const { categories: categoryDefs, resolve } = useCategories();
   const [resultState, setResultState] = useState<{ key: string; items: Expense[] } | null>(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -80,7 +82,7 @@ export default function SearchTab() {
   const [endDate, setEndDate] = useState("");
   const [type, setType] = useState<ExpenseType>("all");
   const [category, setCategory] = useState("");
-  const [categories, setCategories] = useState<string[]>([]);
+  const [rawCategories, setRawCategories] = useState<string[]>([]);
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
   const [displayLimit, setDisplayLimit] = useState(20);
 
@@ -88,8 +90,27 @@ export default function SearchTab() {
     search !== "" || datePreset !== "all" || type !== "all" || category !== "" || startDate !== "" || endDate !== "";
 
   useEffect(() => {
-    getCategories().then(setCategories);
+    getCategories().then(setRawCategories);
   }, []);
+
+  const categoryOptions = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const def of categoryDefs) {
+      const key = def.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(def.name);
+    }
+    for (const raw of rawCategories) {
+      if (resolve(raw).matched) continue;
+      const key = raw.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(raw);
+    }
+    return out;
+  }, [categoryDefs, rawCategories, resolve]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -307,7 +328,7 @@ export default function SearchTab() {
             </div>
           </div>
 
-          {categories.length > 0 && (
+          {categoryOptions.length > 0 && (
             <div className="space-y-2">
               <p className="text-xs font-medium text-muted-foreground">Category</p>
               <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 no-scrollbar">
@@ -322,7 +343,7 @@ export default function SearchTab() {
                 >
                   All categories
                 </button>
-                {categories.map((c) => (
+                {categoryOptions.map((c) => (
                   <button
                     key={c}
                     type="button"

@@ -4,6 +4,11 @@ import { db } from "@/db/index";
 import { verifySession } from "@/lib/dal";
 import { revalidatePath } from "next/cache";
 import { applySalaryToCurrentAndFuture } from "@/lib/paydays";
+import {
+  parseStoredCategories,
+  validateAndNormalizeCategories,
+  type CategoryDef,
+} from "@/lib/categories";
 
 export type Settings = {
   monthlySalary: number; // default salary applied to new paydays
@@ -12,7 +17,22 @@ export type Settings = {
   quickItems: string[];
   quickAmounts: number[];
   categoryBudgets: Record<string, number>;
+  categories: CategoryDef[];
 };
+
+const UPSERT_SETTING =
+  "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+
+async function readStoredCategories(): Promise<CategoryDef[]> {
+  const result = await db.execute("SELECT value FROM settings WHERE key = 'categories'");
+  const value = result.rows[0]?.value;
+  return parseStoredCategories(typeof value === "string" ? value : undefined);
+}
+
+export async function getCategoryDefs(): Promise<CategoryDef[]> {
+  await verifySession();
+  return readStoredCategories();
+}
 
 const DEFAULT_QUICK_ITEMS = ["Coffee", "Lunch", "Dinner", "Transport", "Snack", "Groceries"];
 const DEFAULT_QUICK_AMOUNTS = [5, 10, 20, 50];
@@ -21,7 +41,7 @@ export async function getSettings(): Promise<Settings> {
   await verifySession();
 
   const rows = await db.execute(
-    "SELECT key, value FROM settings WHERE key IN ('monthly_salary', 'savings_percentage', 'daily_goal', 'quick_items', 'quick_amounts', 'category_budgets')"
+    "SELECT key, value FROM settings WHERE key IN ('monthly_salary', 'savings_percentage', 'daily_goal', 'quick_items', 'quick_amounts', 'category_budgets', 'categories')"
   );
 
   const map = new Map(rows.rows.map((r: Record<string, unknown>) => [r.key as string, r.value as string]));
@@ -33,6 +53,7 @@ export async function getSettings(): Promise<Settings> {
     quickItems: map.has("quick_items") ? JSON.parse(map.get("quick_items")!) : DEFAULT_QUICK_ITEMS,
     quickAmounts: map.has("quick_amounts") ? JSON.parse(map.get("quick_amounts")!) : DEFAULT_QUICK_AMOUNTS,
     categoryBudgets: map.has("category_budgets") ? JSON.parse(map.get("category_budgets")!) : {},
+    categories: parseStoredCategories(map.get("categories")),
   };
 }
 
@@ -107,6 +128,61 @@ export async function saveCategoryBudgets(budgets: Record<string, number>) {
 
   revalidatePath("/dashboard");
   revalidatePath("/settings");
+
+  return { success: true };
+}
+
+export async function saveCategories(
+  categories: CategoryDef[]
+): Promise<{ success: boolean; error?: string }> {
+  await verifySession();
+
+  const validated = validateAndNormalizeCategories(categories);
+  if (!validated.ok) {
+    return { success: false, error: validated.error };
+  }
+  const next = validated.categories;
+
+  // Compare with the previous definitions so a rename can carry its budget along.
+  const previous = await readStoredCategories();
+  const previousById = new Map(previous.map((c) => [c.id, c]));
+
+  await db.execute(UPSERT_SETTING, ["categories", JSON.stringify(next)]);
+
+  const budgetRes = await db.execute("SELECT value FROM settings WHERE key = 'category_budgets'");
+  let budgets: Record<string, number> | null = null;
+  if (typeof budgetRes.rows[0]?.value === "string") {
+    try {
+      const parsed = JSON.parse(budgetRes.rows[0].value as string);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        budgets = parsed as Record<string, number>;
+      }
+    } catch {}
+  }
+
+  if (budgets) {
+    let changed = false;
+    for (const category of next) {
+      const old = previousById.get(category.id);
+      if (!old || old.name === category.name) continue;
+      if (
+        Object.prototype.hasOwnProperty.call(budgets, old.name) &&
+        !Object.prototype.hasOwnProperty.call(budgets, category.name)
+      ) {
+        budgets[category.name] = budgets[old.name];
+        delete budgets[old.name];
+        changed = true;
+      }
+    }
+    if (changed) {
+      await db.execute(UPSERT_SETTING, ["category_budgets", JSON.stringify(budgets)]);
+    }
+  }
+
+  revalidatePath("/");
+  revalidatePath("/dashboard");
+  revalidatePath("/settings");
+  revalidatePath("/history");
 
   return { success: true };
 }

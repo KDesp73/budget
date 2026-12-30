@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Check, Pencil, X, Loader2, Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/confirm-dialog";
 import { cn } from "@/lib/utils";
-import { formatLocalDate, getCategoryMeta } from "@/lib/format";
+import { formatLocalDate } from "@/lib/format";
+import { useCategories } from "@/components/categories-provider";
 import type { Expense } from "@/app/actions/expenses";
 
 export default function ExpenseList({
@@ -20,6 +21,7 @@ export default function ExpenseList({
   onChanged?: () => void;
 }) {
   const { confirm } = useConfirm();
+  const { resolve } = useCategories();
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editAmount, setEditAmount] = useState("");
@@ -78,7 +80,7 @@ export default function ExpenseList({
   return (
     <div className="space-y-2">
       {expenses.map((expense) => {
-        const { Icon, tint } = getCategoryMeta(expense.name);
+        const { Icon, tint } = resolve(expense.name);
         const isEditing = editingId === expense.id;
         const isRowPending = pendingId === expense.id;
         const dateText = expense.date

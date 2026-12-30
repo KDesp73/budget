@@ -5,6 +5,7 @@ import { verifySession } from "@/lib/dal";
 import { revalidatePath } from "next/cache";
 import { addDaysISO, diffDaysISO } from "@/lib/budget";
 import { todayInputDate } from "@/lib/format";
+import { parseStoredCategories, resolveCategory } from "@/lib/categories";
 
 const REVALIDATE_PATHS = ["/", "/dashboard", "/settings", "/history"];
 
@@ -224,16 +225,25 @@ export async function searchExpenses(query: {
     params.push("variable_monthly");
   }
 
-  if (query.category) {
-    conditions.push("name = ?");
-    params.push(query.category);
-  }
-
   const where = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
   const sql = `SELECT id, name, amount, type, date, created_at FROM expenses${where} ORDER BY created_at DESC`;
 
   const result = await db.execute(sql, params);
-  return result.rows.map((r) => toPlain(r as Record<string, unknown>));
+  let rows = result.rows.map((r) => toPlain(r as Record<string, unknown>));
+
+  if (query.category) {
+    const catsRes = await db.execute("SELECT value FROM settings WHERE key = 'categories'");
+    const stored = catsRes.rows[0]?.value;
+    const defs = parseStoredCategories(typeof stored === "string" ? stored : undefined);
+    const target = query.category.toLowerCase();
+    rows = rows.filter((e) => {
+      if (e.name.toLowerCase() === target) return true;
+      const resolved = resolveCategory(e.name, defs);
+      return resolved.matched && resolved.label.toLowerCase() === target;
+    });
+  }
+
+  return rows;
 }
 
 export async function exportDateRangeCSV(startDate: string, endDate: string): Promise<string> {

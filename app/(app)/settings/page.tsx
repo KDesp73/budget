@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { saveSettings, getSettings, saveQuickItems, saveQuickAmounts, saveCategoryBudgets } from "@/app/actions/settings";
 import {
   getExpenses,
@@ -42,6 +42,8 @@ import { cn } from "@/lib/utils";
 import { formatLocalDate, todayInputDate } from "@/lib/format";
 import type { Expense } from "@/app/actions/expenses";
 import { PaydayList } from "../payday-components";
+import CategoriesCard from "./categories-card";
+import { useCategories } from "@/components/categories-provider";
 
 function formatLastPaid(lastPaid: string | null) {
   if (!lastPaid) return "Never";
@@ -63,6 +65,7 @@ function LastPaidBadge({ lastPaid }: { lastPaid: string | null }) {
 
 export default function SettingsPage() {
   const { confirm } = useConfirm();
+  const { categories } = useCategories();
   const [loaded, setLoaded] = useState(false);
   const [salary, setSalary] = useState("");
   const [percentage, setPercentage] = useState("");
@@ -88,6 +91,35 @@ export default function SettingsPage() {
   const [editBudgetAmount, setEditBudgetAmount] = useState("");
   const [rowBusy, setRowBusy] = useState(false);
   const [state, action, pending] = useActionState(saveSettings, undefined);
+
+  const categorySuggestions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const name of [...categories.map((c) => c.name), ...quickItems]) {
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+    return out;
+  }, [categories, quickItems]);
+
+  const handleCategoryRenamed = (oldName: string, newName: string) => {
+    setCategoryBudgets((prev) => {
+      if (
+        oldName === newName ||
+        prev[oldName] === undefined ||
+        prev[newName] !== undefined
+      ) {
+        return prev;
+      }
+      const next = { ...prev };
+      next[newName] = next[oldName];
+      delete next[oldName];
+      return next;
+    });
+    setEditingBudgetCat((current) => (current === oldName ? null : current));
+  };
 
   const refreshMonthly = () =>
     getExpenses("monthly").then(setMonthlyExpenses);
@@ -659,6 +691,9 @@ export default function SettingsPage() {
         </div>
 
         <div className="contents lg:flex lg:flex-col lg:gap-6">
+          {/* Categories */}
+          <CategoriesCard onCategoryRenamed={handleCategoryRenamed} />
+
           {/* Category Budgets */}
           <Card id="category-budgets">
             <CardHeader>
@@ -685,7 +720,7 @@ export default function SettingsPage() {
                   list="category-suggestions"
                 />
                 <datalist id="category-suggestions">
-                  {quickItems.map((item) => (
+                  {categorySuggestions.map((item) => (
                     <option key={item} value={item} />
                   ))}
                 </datalist>

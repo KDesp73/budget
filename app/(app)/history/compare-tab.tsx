@@ -23,6 +23,7 @@ import EmptyState from "@/components/empty-state";
 import { ArrowLeftRight, BarChart3, CalendarRange, Loader2, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { tooltipContentStyle, tooltipItemStyle, tooltipLabelStyle, axisTickStyle } from "../dashboard/chart-tooltip";
+import { useCategories } from "@/components/categories-provider";
 import type { DailyTotal, MonthSummary } from "@/app/actions/expenses";
 
 const COLOR_A = "var(--chart-3)";
@@ -67,6 +68,7 @@ function Delta({ a, b }: { a: number; b: number }) {
 }
 
 export default function CompareTab() {
+  const { resolve } = useCategories();
   const [months, setMonths] = useState<MonthSummary[]>([]);
   const [monthsLoaded, setMonthsLoaded] = useState(false);
   const [keyA, setKeyA] = useState("");
@@ -134,12 +136,14 @@ export default function CompareTab() {
     const totalsB = new Map<string, number>();
     for (const d of dataA) {
       for (const e of d.expenses) {
-        totalsA.set(e.name, (totalsA.get(e.name) ?? 0) + e.amount);
+        const { label } = resolve(e.name);
+        totalsA.set(label, (totalsA.get(label) ?? 0) + e.amount);
       }
     }
     for (const d of dataB) {
       for (const e of d.expenses) {
-        totalsB.set(e.name, (totalsB.get(e.name) ?? 0) + e.amount);
+        const { label } = resolve(e.name);
+        totalsB.set(label, (totalsB.get(label) ?? 0) + e.amount);
       }
     }
     const keys = new Set([...totalsA.keys(), ...totalsB.keys()]);
@@ -150,7 +154,7 @@ export default function CompareTab() {
         b: totalsB.get(name) ?? 0,
       }))
       .sort((x, y) => y.b + y.a - (x.b + x.a));
-  }, [dataA, dataB]);
+  }, [dataA, dataB, resolve]);
 
   if (!monthsLoaded) {
     return (
@@ -379,10 +383,18 @@ export default function CompareTab() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                {categoryData.map((c) => (
+                {categoryData.map((c) => {
+                  const meta = resolve(c.name);
+                  const CatIcon = meta.Icon;
+                  return (
                   <div key={c.name} className="rounded-2xl border border-border/60 bg-muted/15 p-3">
                     <div className="mb-2.5 flex items-center justify-between gap-2 text-sm">
-                      <span className="truncate font-semibold">{c.name}</span>
+                      <span className="flex min-w-0 items-center gap-2 font-semibold">
+                        <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", meta.tint)}>
+                          <CatIcon className="size-3.5" />
+                        </span>
+                        <span className="truncate">{c.name}</span>
+                      </span>
                       <Delta a={c.a} b={c.b} />
                     </div>
                     <div className="space-y-2">
@@ -410,7 +422,8 @@ export default function CompareTab() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </CardContent>
             </Card>
           )}

@@ -13,7 +13,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import EmptyState from "@/components/empty-state";
 import { PaydayModal, type PaydayModalState } from "./payday-components";
 import { cn } from "@/lib/utils";
-import { formatLocalDate, getCategoryMeta, todayInputDate } from "@/lib/format";
+import { formatLocalDate, todayInputDate } from "@/lib/format";
+import { useCategories } from "@/components/categories-provider";
 import type { Expense } from "@/app/actions/expenses";
 
 type Settings = {
@@ -34,6 +35,7 @@ export default function QuickLog({
   initialExcludedNames?: string[];
 }) {
   const { confirm } = useConfirm();
+  const { resolve } = useCategories();
   const [expenses, setExpenses] = useState<Expense[]>(initialExpenses);
   const [total, setTotal] = useState(initialTotal);
   const [excludedNames, setExcludedNames] = useState<string[]>(initialExcludedNames);
@@ -281,7 +283,7 @@ export default function QuickLog({
                 <p className="text-xs font-medium text-muted-foreground">Quick categories</p>
                 <div className="flex flex-wrap gap-2">
                   {quickItems.map((item) => {
-                    const { Icon } = getCategoryMeta(item);
+                    const { Icon } = resolve(item);
                     const selected = name === item;
                     return (
                       <button
@@ -393,7 +395,7 @@ export default function QuickLog({
         ) : (
           <div className="space-y-2">
             {filteredExpenses.map((expense) => {
-              const { Icon, tint } = getCategoryMeta(expense.name);
+              const { Icon, tint, label, matched } = resolve(expense.name);
               const isEditing = editingId === expense.id;
               return (
                 <div
@@ -463,9 +465,12 @@ export default function QuickLog({
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold">{expense.name}</p>
-                        {expense.date && (
-                          <p className="text-xs text-muted-foreground">
-                            {formatLocalDate(expense.date, { weekday: "short", month: "short", day: "numeric" })}
+                        {(expense.date || (matched && label !== expense.name)) && (
+                          <p className="truncate text-xs text-muted-foreground">
+                            {expense.date
+                              ? formatLocalDate(expense.date, { weekday: "short", month: "short", day: "numeric" })
+                              : label}
+                            {expense.date && matched && label !== expense.name ? ` · ${label}` : ""}
                           </p>
                         )}
                       </div>
