@@ -10,6 +10,7 @@ import {
   Dumbbell,
   Wifi,
   Fuel,
+  Flame,
   ShoppingBasket,
   Tag,
   type LucideIcon,
@@ -67,7 +68,12 @@ export function getCategoryMeta(name: string): CategoryMeta {
   if (n.includes("coffee") || n.includes("cafe") || n.includes("espresso")) {
     return { Icon: Coffee, tint: "bg-amber-500/14 text-amber-700 dark:text-amber-300" };
   }
-  if (n.includes("lunch") || n.includes("dinner") || n.includes("food") || n.includes("restaurant") || n.includes("eat")) {
+  // Heating / natural gas for heating — must precede Food, since "heating" contains "eat".
+  if (/\bheat/.test(n) || n.includes("boiler") || n.includes("furnace") || n.includes("natural gas")) {
+    return { Icon: Flame, tint: "bg-orange-500/12 text-orange-700 dark:text-orange-300" };
+  }
+  // Match "eat" only at a word start (eat, eating) so "heating", "wheat", "repeat" are not Food.
+  if (n.includes("lunch") || n.includes("dinner") || n.includes("food") || n.includes("restaurant") || n.includes("meat") || /\beat/.test(n)) {
     return { Icon: Utensils, tint: "bg-orange-500/12 text-orange-700 dark:text-orange-300" };
   }
   if (n.includes("grocer") || n.includes("supermarket")) {
@@ -88,7 +94,7 @@ export function getCategoryMeta(name: string): CategoryMeta {
   if (n.includes("internet") || n.includes("wifi") || n.includes("phone") || n.includes("mobile")) {
     return { Icon: Wifi, tint: "bg-sky-500/12 text-sky-700 dark:text-sky-300" };
   }
-  if (n.includes("electric") || n.includes("bill") || n.includes("utility") || n.includes("power") || n.includes("subscription")) {
+  if (n.includes("electric") || n.includes("bill") || n.includes("utilit") || n.includes("power") || n.includes("subscription")) {
     return { Icon: Zap, tint: "bg-amber-500/14 text-amber-700 dark:text-amber-300" };
   }
   if (n.includes("gym") || n.includes("fitness") || n.includes("sport")) {
